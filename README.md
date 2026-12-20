@@ -247,7 +247,7 @@ The machine was shared with other jobs while this ran (load average 7.6 on 8 CPU
 
 `unpack` is built with `--proved`: the compiler's verdict covers the **whole executable, every parser included (LZMA2, xz, DEFLATE, tar, zip, the extractor)**, as free of undefined behavior in Rattle's model of x86-64 Linux. That is a memory-safety result with no handwritten contracts.
 It is **not** a proof that the decoders decode correctly (the `gz` tool above is where a functional proof lives), not a proof of the extraction policy, and a panic (an index or overflow check) still aborts the process.
-Correctness is tested: the 80 official files, round trips against `xz` for every check type, preset, filter and block layout we generate, 205 checks in `tests/unpack.sh`, and mutation fuzzing (5,783 runs of the proved binary on mutated archives: no crash, no hang).
+Correctness is tested: the 80 official files, round trips against `xz` for every check type, preset, filter and block layout we generate, 205 checks in `tests/unpack.sh`, and mutation fuzzing (5,783 runs of the proved binary on mutated archives, and 17,548 more with another seed on the previous proved build: no crash, no hang).
 Rattle is a research preview, "not security audited": do not treat `unpack` as a sandbox. [docs/PROOF-UNPACK.md](docs/PROOF-UNPACK.md).
 
 ## Limits

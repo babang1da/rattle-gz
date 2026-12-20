@@ -158,10 +158,9 @@ fn nice(n: u64) -> String {
     let units = ["KiB", "MiB", "GiB", "TiB"];
     let mut v = n as f64 / 1024.0;
     let mut u = 0usize;
-    while v >= 1024.0 && u + 1 < units.len() { v /= 1024.0; u += 1; }
+    while v >= 10000.0 && u + 1 < units.len() { v /= 1024.0; u += 1; }
     let s = format!("{:.1}", v);
-    let (ip, fp) = match s.find('.') { Some(i) => (s[..i].to_string(), s[i..].to_string()), None => (s.clone(), String::new()) };
-    format!("{}{} {}", fmt_int(ip.parse::<u64>().unwrap_or(0)), fp, units[u])
+    format!("{} {}", s, units[u])
 }
 
 fn list_files(cfg: &Cfg) -> i32 {
@@ -169,6 +168,7 @@ fn list_files(cfg: &Cfg) -> i32 {
     let mut status = 0;
     let (mut ts, mut tb, mut tc, mut tu) = (0u64, 0u64, 0u64, 0u64);
     let mut shown = 0;
+    let mut all_checks: Vec<u8> = Vec::new();
     for f in cfg.files.iter() {
         let len = match std::fs::metadata(f) { Ok(m) => m.len(), Err(e) => { eprintln!("xz: {}: {}", f, e); status = 1; continue; } };
         match crate::xz::container::list_streams(&Src::Path(f.clone()), len) {
@@ -180,6 +180,7 @@ fn list_files(cfg: &Cfg) -> i32 {
                 let names: Vec<&str> = checks.iter().map(|k| crate::xz::check::check_name(*k)).collect();
                 println!("{:>5} {:>7} {:>12} {:>12} {:>6}  {:<7} {}", v.len(), b, nice(c), nice(u), ratio, names.join("+"), f);
                 ts += v.len() as u64; tb += b; tc += c; tu += u; shown += 1;
+                for k in checks.iter() { if !all_checks.contains(k) { all_checks.push(*k); } }
             }
             Err(e) => { eprintln!("xz: {}: {}", f, e.message()); status = 1; }
         }
@@ -187,7 +188,8 @@ fn list_files(cfg: &Cfg) -> i32 {
     if shown > 1 {
         let ratio = if tu == 0 { "---".to_string() } else { format!("{:.3}", tc as f64 / tu as f64) };
         println!("-------------------------------------------------------------------------------");
-        println!("{:>5} {:>7} {:>12} {:>12} {:>6}  {:<7} {}", ts, tb, nice(tc), nice(tu), ratio, "", format!("{} files", shown));
+        let names: Vec<&str> = all_checks.iter().map(|k| crate::xz::check::check_name(*k)).collect();
+        println!("{:>5} {:>7} {:>12} {:>12} {:>6}  {:<7} {}", ts, tb, nice(tc), nice(tu), ratio, names.join(","), format!("{} files", shown));
     }
     status
 }
