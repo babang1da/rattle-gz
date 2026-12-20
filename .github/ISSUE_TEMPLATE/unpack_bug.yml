@@ -1,0 +1,28 @@
+name: unpack bug (xz, tar, zip)
+description: unpack decoded an xz file wrongly, refused a good archive, extracted something it should have refused, or crashed
+labels: [bug, unpack]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **If an archive made `unpack` write outside the target directory, or run into any other security problem, do not open a public issue.** Use the private security advisory link on the issue chooser instead.
+  - type: textarea
+    id: cmd
+    attributes:
+      label: The command, its output and its exit status
+      description: "For example `unpack check bad.tar.xz --json; echo $?`, or `unpack xz -dc f.xz | sha256sum`. Attach the archive if you can (or say how it was made)."
+      render: text
+    validations: { required: true }
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected, and what `xz`, GNU tar, bsdtar or unzip do with the same file
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: "`unpack --version`, and whether the binary is from a release or built by you (`bin/unpack.build-log` says if the proofs were checked)"
+  - type: input
+    id: env
+    attributes:
+      label: "CPU model and kernel (`uname -r`)"

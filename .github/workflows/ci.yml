@@ -36,9 +36,15 @@ jobs:
         run: tests/run.sh
       - name: Differential fuzz against GNU gzip
         run: python3 -I tests/fuzz.py bin/gz 1000
+      - name: Build unpack (xz, tar, zip) with every proof checked
+        run: REUSE=1 scripts/build-unpack.sh "$TC/rattle"
+      - name: Test unpack (xz round trips, official xz test files, hostile archives, fuzzing)
+        run: tests/unpack.sh
       - uses: actions/upload-artifact@v4
         with:
           name: gz-linux-x86_64
           path: |
             bin/gz
             bin/gz.build-log
+            bin/unpack
+            bin/unpack.build-log

@@ -34,7 +34,7 @@ CRATES = [
 ]
 MAINS = {   # the programs this repository builds: name -> (name, directory, root file, dependencies)
     "gz": ("gz", f"{REPO}/src", f"{REPO}/src/main.rs", ["gzcore", "codec", "zip"]),
-    "unpack": ("unpack", f"{REPO}/src", f"{REPO}/src/unpack_main.rs", ["codec"]),
+    "unpack": ("unpack", f"{REPO}/src", f"{REPO}/src/unpack_main.rs", []),
 }
 
 LIB = ["core", "os", "access", "global", "alloc", "heap", "std"]      # the standard library's crates, in link order

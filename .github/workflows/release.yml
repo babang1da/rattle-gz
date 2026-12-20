@@ -29,6 +29,10 @@ jobs:
         run: scripts/build.sh "$TC/rattle"
       - name: Test
         run: tests/run.sh
+      - name: Build and test unpack
+        run: |
+          REUSE=1 scripts/build-unpack.sh "$TC/rattle"
+          tests/unpack.sh
       - name: Attach assets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -37,3 +41,7 @@ jobs:
           cp bin/gz.build-log gz-linux-x86_64.build-log
           sha256sum gz-linux-x86_64 > gz-linux-x86_64.sha256
           gh release upload "$TAG" gz-linux-x86_64 gz-linux-x86_64.sha256 gz-linux-x86_64.build-log --clobber --repo "$GITHUB_REPOSITORY"
+          cp bin/unpack unpack-linux-x86_64
+          cp bin/unpack.build-log unpack-linux-x86_64.build-log
+          sha256sum unpack-linux-x86_64 > unpack-linux-x86_64.sha256
+          gh release upload "$TAG" unpack-linux-x86_64 unpack-linux-x86_64.sha256 unpack-linux-x86_64.build-log --clobber --repo "$GITHUB_REPOSITORY"
