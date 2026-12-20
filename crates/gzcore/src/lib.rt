@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: MIT
+//
+// gz's layer over the verified zlib example of anthropics/rattle (Apache-2.0, vendored in vendor/rattle-zlib).
+// The command line is in the `gz` crate. It cannot write contracts, so every call that has a `requires`
+// goes through this crate, and every `ensures` that the example proves is passed on.
+
+#![total]
+
+pub use codec::Error;
+
+ghost { from Rattle.common.specs.Claims use Deflates, deflate_bound };
+ghost { use Rattle.format.specs.Zlib as twin };
+
+/// Compresses `data` into a raw deflate stream (RFC 1951). Level 0 stores, levels 1 to 10 search harder.
+/// The stream decodes to `data`, and the example's proof says so.
+pub fn deflate(data: &[u8], level: u8) -> Vec<u8>
+    ensures { Deflates data.now result }
+{
+    let mut out = Vec::zeroed(data.len() + 5 * (data.len() / 65535 + 1));
+    let len = codec::deflate(data, level, &mut out);
+    out.truncate(len);
+    out
+}
+
+/// Compresses `data` into a zlib stream (RFC 1950).
+pub fn zlib(data: &[u8], level: u8) -> Vec<u8>
+    ensures { twin.decode result ≡ Some data.now }
+{
+    let mut out = Vec::zeroed(zip::compress_bound(data.len()));
+    let len = zip::compress(data, level, &mut out);
+    out.truncate(len);
+    out
+}

@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: A security problem (a crafted file that crashes or hangs gz, or a wrong proof claim)
+    url: https://github.com/babang1da/rattle-gz/security/advisories/new
+    about: Please report it privately here first. gz is built on a research-preview language that is not security audited.

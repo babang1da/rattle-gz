@@ -1,0 +1,14 @@
+name: Feature request
+description: A gzip or pigz option, a format, or a speed or memory improvement you would like
+labels: [enhancement]
+body:
+  - type: textarea
+    id: want
+    attributes:
+      label: What do you need?
+      description: The command line you wish worked. If GNU gzip or pigz already does it, say which flag.
+    validations: { required: true }
+  - type: textarea
+    id: why
+    attributes:
+      label: What are you compressing, how large, and what do you do today instead?

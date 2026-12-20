@@ -1,0 +1,39 @@
+name: release
+# Builds the proved binary and attaches it, its SHA-256 and its build log to the release. Run it from the Actions tab or by
+# publishing a release; install.sh downloads these assets.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to attach the build to (for example v0.1.0)"
+        required: true
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      TC: ${{ github.workspace }}/.toolchain
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and verify the toolchain
+        run: scripts/fetch-toolchain.sh "$TC"
+      - name: Check the compiler hash
+        run: |
+          ln -sfn "$TC/xa/rattle-x86_64-linux" "$TC/rattle"
+          echo "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0  $TC/rattle/bin/rattle" | sha256sum -c -
+      - name: Build with every proof checked
+        run: scripts/build.sh "$TC/rattle"
+      - name: Test
+        run: tests/run.sh
+      - name: Attach assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp bin/gz gz-linux-x86_64
+          cp bin/gz.build-log gz-linux-x86_64.build-log
+          sha256sum gz-linux-x86_64 > gz-linux-x86_64.sha256
+          gh release upload "$TAG" gz-linux-x86_64 gz-linux-x86_64.sha256 gz-linux-x86_64.build-log --clobber --repo "$GITHUB_REPOSITORY"

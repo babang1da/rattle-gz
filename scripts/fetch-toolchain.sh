@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Fetch the unofficial prebuilt Rattle compiler, verify it against a second independent build, install it.
-# Usage: scripts/fetch-toolchain.sh [INSTALL_DIR]     (default: $HOME/.local/share/plot-toolchain)
+# Usage: scripts/fetch-toolchain.sh [INSTALL_DIR]     (default: $HOME/.local/share/gz-toolchain)
 # Needs: curl, sha256sum, tar, and either `zstd` or python3 + `pip install zstandard`. ~1.3 GB download, ~4 GB disk.
 # Pins: see docs/TOOLCHAIN.md. Stops (exit 1) if anything does not match. Never picks one build over the other.
 set -euo pipefail
-dest=${1:-$HOME/.local/share/plot-toolchain}
+dest=${1:-$HOME/.local/share/gz-toolchain}
 A_URL=https://github.com/mikamika06/rattleup/releases/download/rattle-3237c1496/rattle-x86_64-linux.tar.zst
 B_URL=https://github.com/Decryptu/rattle-prebuilt/releases/download/build-3237c1496/rattle-bootstrapped.tar.zst
 A_SHA=71fce15c5c67b74e81a5236d9e5d1a3018adb6ad7244cd82bafa6cd810b3d78f
