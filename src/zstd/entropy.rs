@@ -182,7 +182,7 @@ pub fn read_huf(d: &[u8], end: usize, huf: &mut Huf) -> Result<usize, E> {
         if 1 + hb > end { return Err(XzError::Truncated); }
         let ds = &d[1..];
         let mut norm = [0i16; 256];
-        let (al, nsym, hused) = read_norm(ds, hb, 255, 6, &mut norm)?;
+        let (al, nsym, hused) = read_norm(ds, hb, 11, 6, &mut norm)?;
         let mut tab: Vec<Ent> = Vec::new();
         build_fse(&norm, nsym, al, &mut tab)?;
         let mut rev = Rev::new(ds, hused, hb)?;
@@ -209,12 +209,12 @@ pub fn read_huf(d: &[u8], end: usize, huf: &mut Huf) -> Result<usize, E> {
     // the last weight is implied: the weights must add up to a power of two
     let mut sum: u32 = 0;
     for i in 0..nw {
-        if w[i] > 12 { return bad("Huffman weight too large"); }
+        if w[i] > 11 { return bad("Huffman weight too large"); }
         if w[i] > 0 { sum += 1u32 << (w[i] - 1); }
     }
     if sum == 0 { return bad("Huffman weights are all zero"); }
     let maxbits = ilog2(sum) + 1;
-    if maxbits > 12 { return bad("Huffman code too long"); }
+    if maxbits > 11 { return bad("Huffman code too long"); }
     let rest = (1u32 << maxbits) - sum;
     if rest == 0 || rest & (rest - 1) != 0 { return bad("Huffman weights do not complete the code"); }
     w[nw] = (ilog2(rest) + 1) as u8;
@@ -239,36 +239,76 @@ pub fn read_huf(d: &[u8], end: usize, huf: &mut Huf) -> Result<usize, E> {
     Ok(used)
 }
 
-/// Decodes `out.len()` symbols from the stream `d[start..end]`. The stream must be used up exactly.
-pub fn huf_stream(huf: &Huf, d: &[u8], start: usize, end: usize, out: &mut [u8]) -> Result<(), E> {
-    let mut rev = Rev::new(d, start, end)?;
-    let mb = huf.maxbits;
+/// Decodes the rest of one stream: symbols `i..out.len()`, the next bit to read being `pos`. The stream must be used up exactly.
+fn huf_finish(huf: &Huf, d: &[u8], lo: usize, mut pos: usize, out: &mut [u8], mut i: usize) -> Result<(), E> {
+    let mb = huf.maxbits as usize;
     let tab = &huf.tab[..];
     let mask = (1usize << mb) - 1;
     let n = out.len();
-    let mut pos = rev.pos;
-    let lo = rev.lo;
-    let mut i = 0usize;
-    while i < n && pos >= lo + mb as usize {
-        let p = pos - mb as usize;
+    while i < n && pos >= lo + mb {
+        let p = pos - mb;
         let idx = ((load64(d, p >> 3) >> (p & 7)) as usize) & mask;
         let e = tab[idx];
         out[i] = e as u8;
         pos -= (e >> 8) as usize;
         i += 1;
     }
-    rev.pos = pos;
     while i < n {
         // fewer than maxbits bits left: the missing low bits read as zero
-        let avail = rev.pos - lo;
-        let idx = if avail == 0 { 0usize } else { (((load64(d, lo >> 3) >> (lo & 7)) & ((1u64 << avail) - 1)) as usize) << (mb as usize - avail) };
+        let avail = pos - lo;
+        let idx = if avail == 0 { 0usize } else { (((load64(d, lo >> 3) >> (lo & 7)) & ((1u64 << avail) - 1)) as usize) << (mb - avail) };
         let e = tab[idx & mask];
         let nb = (e >> 8) as usize;
         if nb > avail { return bad("Huffman stream overrun"); }
         out[i] = e as u8;
-        rev.pos -= nb;
+        pos -= nb;
         i += 1;
     }
-    if rev.pos != lo { return bad("Huffman stream not fully used"); }
+    if pos != lo { return bad("Huffman stream not fully used"); }
     Ok(())
+}
+
+/// Decodes `out.len()` symbols from the stream `d[start..end]`. The stream must be used up exactly.
+pub fn huf_stream(huf: &Huf, d: &[u8], start: usize, end: usize, out: &mut [u8]) -> Result<(), E> {
+    let rev = Rev::new(d, start, end)?;
+    huf_finish(huf, d, rev.lo, rev.pos, out, 0)
+}
+
+/// Decodes the four streams `d[b[0]..b[1]]` ... `d[b[3]..b[4]]` of a literals section, one symbol of each in turn, which
+/// lets the processor work on four independent chains at once.
+pub fn huf_streams4(huf: &Huf, d: &[u8], b: [usize; 5], o1: &mut [u8], o2: &mut [u8], o3: &mut [u8], o4: &mut [u8]) -> Result<(), E> {
+    let r0 = Rev::new(d, b[0], b[1])?;
+    let r1 = Rev::new(d, b[1], b[2])?;
+    let r2 = Rev::new(d, b[2], b[3])?;
+    let r3 = Rev::new(d, b[3], b[4])?;
+    let (mut p0, mut p1, mut p2, mut p3) = (r0.pos, r1.pos, r2.pos, r3.pos);
+    let (l0, l1, l2, l3) = (r0.lo, r1.lo, r2.lo, r3.lo);
+    let mb = huf.maxbits as usize;
+    let tab = &huf.tab[..];
+    let mask = (1usize << mb) - 1;
+    let nf = if o4.len() < o1.len() { o4.len() } else { o1.len() };
+    let mut i = 0usize;
+    while i < nf && p0 >= l0 + mb && p1 >= l1 + mb && p2 >= l2 + mb && p3 >= l3 + mb {
+        let q0 = p0 - mb;
+        let q1 = p1 - mb;
+        let q2 = p2 - mb;
+        let q3 = p3 - mb;
+        let e0 = tab[((load64(d, q0 >> 3) >> (q0 & 7)) as usize) & mask];
+        let e1 = tab[((load64(d, q1 >> 3) >> (q1 & 7)) as usize) & mask];
+        let e2 = tab[((load64(d, q2 >> 3) >> (q2 & 7)) as usize) & mask];
+        let e3 = tab[((load64(d, q3 >> 3) >> (q3 & 7)) as usize) & mask];
+        o1[i] = e0 as u8;
+        o2[i] = e1 as u8;
+        o3[i] = e2 as u8;
+        o4[i] = e3 as u8;
+        p0 -= (e0 >> 8) as usize;
+        p1 -= (e1 >> 8) as usize;
+        p2 -= (e2 >> 8) as usize;
+        p3 -= (e3 >> 8) as usize;
+        i += 1;
+    }
+    huf_finish(huf, d, l0, p0, o1, i)?;
+    huf_finish(huf, d, l1, p1, o2, i)?;
+    huf_finish(huf, d, l2, p2, o3, i)?;
+    huf_finish(huf, d, l3, p3, o4, i)
 }

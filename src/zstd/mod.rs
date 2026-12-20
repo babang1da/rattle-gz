@@ -5,7 +5,7 @@ pub mod entropy;
 pub mod xxh;
 
 use crate::xz::{Input, Sink, XzError};
-use entropy::{build_fse, load64, read_huf, read_norm, huf_stream, Ent, Huf, Rev, E};
+use entropy::{build_fse, load64, read_huf, read_norm, huf_stream, huf_streams4, Ent, Huf, Rev, E};
 
 pub const BLOCK_MAX: usize = 1 << 17;
 const SLACK: usize = 64;
@@ -142,6 +142,21 @@ pub fn parse_dict(raw: &[u8]) -> Result<Dict, E> {
     Ok(Dict { id, content, tables: t })
 }
 
+/// Copies `ml` bytes from `src` to `dst` = `src + off` where the ranges overlap (off < ml): the last `off` bytes repeat.
+fn copy_overlap(buf: &mut [u8], src: usize, dst: usize, off: usize, ml: usize) {
+    if off == 1 {
+        let b = buf[src];
+        for k in 0..ml { buf[dst + k] = b; }
+        return;
+    }
+    let mut done = 0usize;
+    while done < ml {
+        let n = if off + done < ml - done { off + done } else { ml - done };
+        buf.copy_within(src..src + n, dst + done);
+        done += n;
+    }
+}
+
 // ---------------------------------------------------------------- the decoder
 
 struct Hdr { window: u64, fcs: Option<u64>, checksum: bool, dict_id: u32, size: usize }
@@ -187,6 +202,7 @@ pub struct Dec<'o> {
     hash: xxh::Xxh64,
     check: bool,
     lits: Vec<u8>,
+    nlits: usize,
     blk: Vec<u8>,
     t: Tables,
     pre_ll: SeqTab,
@@ -201,7 +217,7 @@ impl<'o> Dec<'o> {
         let mut tmp = Vec::new();
         Dec {
             o, buf: Vec::new(), len: 0, flushed: 0, win: 0, dict_keep: 0, cap: 0, blockmax: 0, hash: xxh::Xxh64::new(), check: false,
-            lits: Vec::new(), blk: Vec::new(), t: Tables::new(),
+            lits: Vec::new(), nlits: 0, blk: Vec::new(), t: Tables::new(),
             pre_ll: predefined(KIND_LL, &mut tmp), pre_of: predefined(KIND_OF, &mut tmp), pre_ml: predefined(KIND_ML, &mut tmp),
             tmp, norm: [0i16; 256],
         }
@@ -292,13 +308,15 @@ impl<'o> Dec<'o> {
             };
             if regen > self.blockmax { return bad("literals larger than the block"); }
             self.lits.clear();
+            self.nlits = regen;
             if typ == 0 {
                 if hdr + regen > size { return bad("raw literals run past the block"); }
                 self.lits.extend_from_slice(&blk[hdr..hdr + regen]);
+                self.lits.extend_from_slice(&[0u8; 16]);
                 return Ok(hdr + regen);
             }
             if hdr + 1 > size { return bad("RLE literals run past the block"); }
-            self.lits.resize(regen, blk[hdr]);
+            self.lits.resize(regen + 16, blk[hdr]);
             return Ok(hdr + 1);
         }
         let (hdr, streams, regen, comp): (usize, usize, usize, usize);
@@ -331,10 +349,11 @@ impl<'o> Dec<'o> {
             return bad("literals reuse a Huffman table that was never sent");
         }
         self.lits.clear();
-        self.lits.resize(regen, 0);
+        self.lits.resize(regen + 16, 0);
+        self.nlits = regen;
         if streams == 1 {
             if p >= end { return bad("empty literals stream"); }
-            huf_stream(&self.t.huf, blk, p, end, &mut self.lits[..])?;
+            huf_stream(&self.t.huf, blk, p, end, &mut self.lits[..regen])?;
         } else {
             if end < p + 6 + 3 || regen < 6 { return bad("short four-stream literals"); }
             let l1 = blk[p] as usize | ((blk[p + 1] as usize) << 8);
@@ -346,13 +365,10 @@ impl<'o> Dec<'o> {
             let e3 = e2 + l3;
             if e3 >= end { return bad("literals stream sizes run past the block"); }
             let seg = (regen + 3) / 4;
-            let (o1, rest) = self.lits.split_at_mut(seg);
+            let (o1, rest) = self.lits[..regen].split_at_mut(seg);
             let (o2, rest) = rest.split_at_mut(seg);
             let (o3, o4) = rest.split_at_mut(seg);
-            huf_stream(&self.t.huf, blk, s1, e1, o1)?;
-            huf_stream(&self.t.huf, blk, e1, e2, o2)?;
-            huf_stream(&self.t.huf, blk, e2, e3, o3)?;
-            huf_stream(&self.t.huf, blk, e3, end, o4)?;
+            huf_streams4(&self.t.huf, blk, [s1, e1, e2, e3, end], o1, o2, o3, o4)?;
         }
         Ok(end)
     }
@@ -420,9 +436,9 @@ impl<'o> Dec<'o> {
         }
         if nseq == 0 {
             if p != size { return bad("bytes after a block without sequences"); }
-            if self.len + self.lits.len() > limit { return bad("block output too large"); }
-            let n = self.lits.len();
-            self.buf[self.len..self.len + n].copy_from_slice(&self.lits[..]);
+            if self.len + self.nlits > limit { return bad("block output too large"); }
+            let n = self.nlits;
+            self.buf[self.len..self.len + n].copy_from_slice(&self.lits[..n]);
             self.len += n;
             return Ok(());
         }
@@ -439,6 +455,7 @@ impl<'o> Dec<'o> {
         let mut sml = rev.read(al_ml) as usize;
         if rev.over { return bad("sequence stream too short"); }
         let lits = &self.lits[..];
+        let nlits = self.nlits;
         let llt = &self.t.ll.e[..];
         let oft = &self.t.of.e[..];
         let mlt = &self.t.ml.e[..];
@@ -447,13 +464,42 @@ impl<'o> Dec<'o> {
         let mut len = self.len;
         let mut lp = 0usize;
         let (mut r0, mut r1, mut r2) = (self.t.reps[0], self.t.reps[1], self.t.reps[2]);
+        let mut pos = rev.pos;
+        let lo = rev.lo;
+        let d = rev.d;
         for i in 0..nseq {
             let el = llt[sll];
             let eo = oft[sof];
             let em = mlt[sml];
-            let ofv = eo.base as u64 + rev.read(eo.extra as u32);
-            let ml = em.base as usize + rev.read(em.extra as u32) as usize;
-            let ll = el.base as usize + rev.read(el.extra as u32) as usize;
+            let ofv: u64;
+            let ml: usize;
+            let ll: usize;
+            if i + 1 < nseq && pos - lo >= 96 {
+                // two loads cover the three extra-bit fields and the three state updates of a sequence
+                let (ofb, mlb, llb) = (eo.extra as u32, em.extra as u32, el.extra as u32);
+                pos -= (ofb + mlb) as usize;
+                let w = load64(d, pos >> 3) >> (pos & 7);
+                ofv = eo.base as u64 + ((w >> mlb) & ((1u64 << ofb) - 1));
+                ml = em.base as usize + (w & ((1u64 << mlb) - 1)) as usize;
+                let (nl, nm, no) = (el.nb as u32, em.nb as u32, eo.nb as u32);
+                pos -= (llb + nl + nm + no) as usize;
+                let w2 = load64(d, pos >> 3) >> (pos & 7);
+                ll = el.base as usize + ((w2 >> (nl + nm + no)) & ((1u64 << llb) - 1)) as usize;
+                sll = el.next as usize + ((w2 >> (nm + no)) & ((1u64 << nl) - 1)) as usize;
+                sml = em.next as usize + ((w2 >> no) & ((1u64 << nm) - 1)) as usize;
+                sof = eo.next as usize + (w2 & ((1u64 << no) - 1)) as usize;
+            } else {
+                rev.pos = pos;
+                ofv = eo.base as u64 + rev.read(eo.extra as u32);
+                ml = em.base as usize + rev.read(em.extra as u32) as usize;
+                ll = el.base as usize + rev.read(el.extra as u32) as usize;
+                if i + 1 < nseq {
+                    sll = el.next as usize + rev.read(el.nb as u32) as usize;
+                    sml = em.next as usize + rev.read(em.nb as u32) as usize;
+                    sof = eo.next as usize + rev.read(eo.nb as u32) as usize;
+                }
+                pos = rev.pos;
+            }
             let off: u32;
             if ofv > 3 {
                 off = (ofv - 3) as u32;
@@ -472,35 +518,51 @@ impl<'o> Dec<'o> {
                     off = t;
                 }
             }
-            if ll > lits.len() - lp { return bad("sequence uses more literals than the block has"); }
+            if ll > nlits - lp { return bad("sequence uses more literals than the block has"); }
             if len + ll + ml > limit { return bad("block output too large"); }
-            buf[len..len + ll].copy_from_slice(&lits[lp..lp + ll]);
+            // literals: the buffers have 16 bytes of slack, so copying 16 at a time may overshoot
+            if ll <= 16 {
+                let a = load64(lits, lp);
+                let b = load64(lits, lp + 8);
+                buf[len..len + 8].copy_from_slice(&a.to_le_bytes());
+                buf[len + 8..len + 16].copy_from_slice(&b.to_le_bytes());
+            } else {
+                buf[len..len + ll].copy_from_slice(&lits[lp..lp + ll]);
+            }
             lp += ll;
             len += ll;
             let off = off as usize;
             if off > len || off > win { return bad("match offset reaches before the window"); }
             let src = len - off;
-            if off >= ml {
+            if off >= 16 {
+                if ml > 192 {
+                    if off >= ml { buf.copy_within(src..src + ml, len); } else { copy_overlap(buf, src, len, off, ml); }
+                } else {
+                    let mut s = src;
+                    let mut dd = len;
+                    let end = len + ml;
+                    loop {
+                        let a = load64(buf, s);
+                        let b = load64(buf, s + 8);
+                        buf[dd..dd + 8].copy_from_slice(&a.to_le_bytes());
+                        buf[dd + 8..dd + 16].copy_from_slice(&b.to_le_bytes());
+                        s += 16;
+                        dd += 16;
+                        if dd >= end { break; }
+                    }
+                }
+            } else if off >= ml {
                 buf.copy_within(src..src + ml, len);
             } else {
-                let mut done = 0usize;
-                while done < ml {
-                    let n = if off + done < ml - done { off + done } else { ml - done };
-                    buf.copy_within(src..src + n, len + done);
-                    done += n;
-                }
+                copy_overlap(buf, src, len, off, ml);
             }
             len += ml;
-            if i + 1 < nseq {
-                sll = el.next as usize + rev.read(el.nb as u32) as usize;
-                sml = em.next as usize + rev.read(em.nb as u32) as usize;
-                sof = eo.next as usize + rev.read(eo.nb as u32) as usize;
-            }
         }
+        rev.pos = pos;
         if !rev.done() { return bad("sequence stream not fully used"); }
-        let rest = lits.len() - lp;
+        let rest = nlits - lp;
         if len + rest > limit { return bad("block output too large"); }
-        buf[len..len + rest].copy_from_slice(&lits[lp..]);
+        buf[len..len + rest].copy_from_slice(&lits[lp..nlits]);
         len += rest;
         self.len = len;
         self.t.reps = [r0, r1, r2];
@@ -522,11 +584,12 @@ impl<'o> Dec<'o> {
             inp.consume(3);
             if typ == 3 { return bad("reserved block type"); }
             if size > self.blockmax { return bad("block larger than the window or 128 KiB"); }
-            let before = self.len;
+            let mut before = self.len;
             match typ {
                 0 => {
                     if inp.fill(size) < size { return Err(XzError::Truncated); }
                     self.ensure(sink, size)?;
+                    before = self.len;
                     let n = self.len;
                     self.buf[n..n + size].copy_from_slice(&inp.data()[..size]);
                     self.len += size;
@@ -535,6 +598,7 @@ impl<'o> Dec<'o> {
                 1 => {
                     if inp.fill(1) < 1 { return Err(XzError::Truncated); }
                     self.ensure(sink, size)?;
+                    before = self.len;
                     let b = inp.data()[0];
                     let n = self.len;
                     for k in 0..size { self.buf[n + k] = b; }
@@ -548,6 +612,7 @@ impl<'o> Dec<'o> {
                     self.blk.extend_from_slice(&[0u8; 8]);
                     inp.consume(size);
                     self.ensure(sink, self.blockmax)?;
+                    before = self.len;
                     self.compressed_block(size)?;
                 }
             }
