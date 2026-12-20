@@ -134,7 +134,7 @@ impl<'a> Sink for LimitSink<'a> {
     }
 }
 
-fn open_input(path: &str) -> Result<Input, String> {
+pub fn open_input(path: &str) -> Result<Input, String> {
     if path == "-" { return Ok(Input::from_reader(Box::new(std::io::stdin()))); }
     match std::fs::File::open(path) {
         Ok(f) => Ok(Input::from_file(f)),
@@ -142,7 +142,7 @@ fn open_input(path: &str) -> Result<Input, String> {
     }
 }
 
-fn fmt_int(n: u64) -> String {
+pub fn fmt_int(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::new();
     let b = s.as_bytes();
@@ -153,7 +153,7 @@ fn fmt_int(n: u64) -> String {
     out
 }
 
-fn nice(n: u64) -> String {
+pub fn nice(n: u64) -> String {
     if n < 10000 { return format!("{} B", fmt_int(n)); }
     let units = ["KiB", "MiB", "GiB", "TiB"];
     let mut v = n as f64 / 1024.0;
