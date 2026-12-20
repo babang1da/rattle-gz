@@ -9,7 +9,7 @@ mod xz;
 mod zip;
 mod zstd;
 
-pub const VERSION: &str = "0.2.0";
+pub const VERSION: &str = "0.3.0";
 
 fn main() {
     let mut args: Vec<String> = std::env::args().collect();

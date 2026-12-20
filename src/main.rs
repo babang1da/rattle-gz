@@ -9,9 +9,9 @@ use crc32::Crc;
 use engine::{DecErr, Format, Params};
 use std::io::{IsTerminal, Read, Write};
 
-const VERSION: &str = "0.1.0";
+const VERSION: &str = "0.2.0";
 
-const HELP: &str = "gz 0.1.0: gzip-compatible compression on a proved deflate decoder
+const HELP: &str = "gz 0.2.0: gzip-compatible compression on a proved deflate decoder
 usage: gz [OPTION]... [FILE]...
   -d, --decompress     decompress (also: gunzip, zcat)
   -c, --stdout         write to standard output, keep the input files
