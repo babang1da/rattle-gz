@@ -4,18 +4,18 @@
 
 use super::{Input, Sink, XzError};
 
-const IS_MATCH: usize = 0; // 12 states x 16 pos states
-const IS_REP: usize = 192;
-const IS_REP_G0: usize = 204;
-const IS_REP_G1: usize = 216;
-const IS_REP_G2: usize = 228;
-const IS_REP0_LONG: usize = 240; // 12 x 16
-const POS_SLOT: usize = 432; // 4 x 64
-const SPEC: usize = 688; // 115
-const ALIGN: usize = 803; // 16
-const MATCH_LEN: usize = 819; // 514
-const REP_LEN: usize = 1333; // 514
-const LIT: usize = 1847;
+pub const IS_MATCH: usize = 0; // 12 states x 16 pos states
+pub const IS_REP: usize = 192;
+pub const IS_REP_G0: usize = 204;
+pub const IS_REP_G1: usize = 216;
+pub const IS_REP_G2: usize = 228;
+pub const IS_REP0_LONG: usize = 240; // 12 x 16
+pub const POS_SLOT: usize = 432; // 4 x 64
+pub const SPEC: usize = 688; // 115
+pub const ALIGN: usize = 803; // 16
+pub const MATCH_LEN: usize = 819; // 514
+pub const REP_LEN: usize = 1333; // 514
+pub const LIT: usize = 1847;
 
 pub enum Status { Limit, EndMarker }
 

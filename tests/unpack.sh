@@ -79,5 +79,19 @@ seeds=$(ls evil/*.tar evil/*.zip evil/truncated.tar t.* 2>/dev/null | grep -v ma
 [ -n "${files:-}" ] && seeds="$seeds $(ls $files/*.xz $files/*.lzma 2>/dev/null | tr '\n' ' ')"
 if python3 "$here/fuzz_unpack.py" "$U" "${UNPACK_FUZZ:-1500}" $seeds > fuzz.txt 2>&1; then ok; else bad "fuzz" "$(tail -3 fuzz.txt)"; fi; tail -1 fuzz.txt
 
+# ---- 6. compression (presets 0 to 6): valid for real xz and for our decoder, every check type, empty and tiny inputs, blocks
+: > empty; printf 'a' > one; printf 'abcabcabcabcabcabc' > abc; head -c 70000 /dev/urandom > r70
+(head -c 100000 /dev/urandom; head -c 300000 /dev/zero; head -c 100000 /dev/urandom) > mix; head -c 3000000 seqs > seqs3
+for f in empty one abc r70 mix seqs3; do
+  for l in 0 3 6; do
+    for c in none crc32 crc64 sha256; do
+      "$U" xz -$l -C $c -c $f > e.xz 2>/dev/null && xz -t e.xz 2>/dev/null && xz -dc e.xz 2>/dev/null | cmp -s - $f && "$U" xz -dc e.xz 2>/dev/null | cmp -s - $f && ok || bad "compress -$l -C $c $f"
+    done
+  done
+done
+"$U" xz -T3 --block-size=500KiB -c bins > e.xz && xz -t e.xz && xz -dc e.xz | cmp -s - bins && [ "$(xz -l --robot e.xz | grep -c '^block')" -gt 3 ] && ok || bad "compress -T3 --block-size makes several blocks"
+cp seqs3 z1; "$U" xz z1 && [ ! -e z1 ] && [ -e z1.xz ] && "$U" xz -d z1.xz && cmp -s z1 seqs3 && ok || bad "xz FILE replaces it with FILE.xz; xz -d brings it back"
+s0=$("$U" xz -0 -c seqs3 | wc -c); s6=$("$U" xz -6 -c seqs3 | wc -c); [ "$s6" -le "$s0" ] && ok || bad "preset 6 is not larger than preset 0 on text"
+
 echo "unpack tests: $pass passed, $fail failed"
 [ $fail = 0 ]

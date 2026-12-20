@@ -1,6 +1,7 @@
 // The .xz format (stream, block, index), LZMA2, LZMA1 and the filters. Written from the public format description.
 pub mod check;
 pub mod container;
+pub mod enc;
 pub mod filters;
 pub mod lzma;
 

@@ -4,9 +4,12 @@ use crate::xz::lzma;
 use crate::xz::{Input, Opts, Report, Sink, Src, XzError};
 use std::io::{Read, Write};
 
-const HELP: &str = "unpack xz: xz-compatible decompressor (compression is not implemented yet)
+const HELP: &str = "unpack xz: xz-compatible decompressor and compressor (presets 0 to 6)
 usage: xz [OPTION]... [FILE]...    (also: unxz, xzcat, lzcat, unlzma)
-  -d, --decompress     decompress (the default for this build)
+  -z, --compress       compress (the default for `xz`); -0 .. -6 preset (default -6; -7 to -9 act as -6), -e is accepted and ignored
+  -C, --check=NAME     none, crc32, crc64 (default) or sha256
+      --block-size=N   compress in independent blocks of this size; with -T above 1 the default is 3 times the dictionary
+  -d, --decompress     decompress
   -c, --stdout         write to standard output, keep the input files
   -k, --keep           keep the input files
   -f, --force          overwrite output files; read or write terminals
@@ -55,6 +58,10 @@ struct Cfg {
     quiet: bool,
     verbose: bool,
     format: u8, // 0 auto, 1 xz, 2 lzma
+    level: u32,
+    check: u8,
+    block: u64,
+    cthreads: usize,
     suffix: Option<String>,
     opts: Opts,
     files: Vec<String>,
@@ -196,6 +203,46 @@ fn target_name(path: &str, suffix: &Option<String>) -> Option<String> {
     None
 }
 
+fn compress_file(cfg: &Cfg, path: &str, status: &mut i32) {
+    let label = if path == "-" { "(stdin)".to_string() } else { path.to_string() };
+    let to_stdout = cfg.stdout || path == "-";
+    let suffix = cfg.suffix.clone().unwrap_or_else(|| ".xz".to_string());
+    if path != "-" {
+        match std::fs::metadata(path) {
+            Ok(m) => { if !m.is_file() { eprintln!("xz: {}: Not a regular file, skipping", label); *status = 1; return; } }
+            Err(e) => { eprintln!("xz: {}: {}", label, e); *status = 1; return; }
+        }
+        if !to_stdout && path.ends_with(suffix.as_str()) { eprintln!("xz: {}: File already has '{}' suffix, skipping", label, suffix); *status = 1; return; }
+    }
+    let mut data: Vec<u8> = Vec::new();
+    let r = if path == "-" { std::io::stdin().read_to_end(&mut data).map(|_| ()) } else { std::fs::File::open(path).and_then(|mut f| f.read_to_end(&mut data).map(|_| ())) };
+    if let Err(e) = r { eprintln!("xz: {}: {}", label, e); *status = 1; return; }
+    let level = if cfg.level > 6 { 6 } else { cfg.level };
+    let dict = crate::xz::enc::preset(level).dict;
+    let block = if cfg.block > 0 { cfg.block as usize } else if cfg.cthreads > 1 { dict * 3 } else { 0 };
+    let out = crate::xz::enc::compress_xz(&data, level, cfg.check, block, cfg.cthreads);
+    drop(data);
+    if to_stdout {
+        let so = std::io::stdout();
+        let mut lock = so.lock();
+        if lock.write_all(&out).and_then(|_| lock.flush()).is_err() { eprintln!("xz: write error"); *status = 1; }
+        return;
+    }
+    let target = format!("{}{}", path, suffix);
+    if std::fs::symlink_metadata(&target).is_ok() {
+        if !cfg.force { eprintln!("xz: {}: Target file exists; use --force to overwrite", target); *status = 1; return; }
+        let _ = std::fs::remove_file(&target);
+    }
+    match std::fs::OpenOptions::new().write(true).create_new(true).open(&target) {
+        Ok(mut f) => {
+            if f.write_all(&out).is_err() { let _ = std::fs::remove_file(&target); eprintln!("xz: {}: write error", target); *status = 1; return; }
+            if let Ok(m) = std::fs::metadata(path) { let _ = std::fs::set_permissions(&target, m.permissions()); }
+        }
+        Err(e) => { eprintln!("xz: {}: {}", target, e); *status = 1; return; }
+    }
+    if !cfg.keep { let _ = std::fs::remove_file(path); }
+}
+
 fn process(cfg: &Cfg, path: &str, status: &mut i32) {
     let label = if path == "-" { "(stdin)".to_string() } else { path.to_string() };
     let to_stdout = cfg.stdout || path == "-";
@@ -255,7 +302,7 @@ fn process(cfg: &Cfg, path: &str, status: &mut i32) {
 }
 
 pub fn main_xz(prog: &str, args: Vec<String>) -> i32 {
-    let mut cfg = Cfg { name: prog.to_string(), stdout: false, keep: false, force: false, test: false, list: false, quiet: false, verbose: false, format: 0, suffix: None, opts: Opts::new(), files: Vec::new() };
+    let mut cfg = Cfg { name: prog.to_string(), stdout: false, keep: false, force: false, test: false, list: false, quiet: false, verbose: false, format: 0, level: 6, check: 4, block: 0, cthreads: 1, suffix: None, opts: Opts::new(), files: Vec::new() };
     if prog == "xzcat" || prog == "lzcat" { cfg.stdout = true; }
     let mut decompress = prog != "xz";
     let mut i = 0usize;
@@ -288,6 +335,11 @@ pub fn main_xz(prog: &str, args: Vec<String>) -> i32 {
                 "max-output" => { match need(&mut i).and_then(|v| parse_size(&v)) { Some(n) => cfg.opts.max_out = n, None => { eprintln!("xz: bad size for --max-output"); return 1; } } }
                 "format" => { match need(&mut i).as_deref() { Some("auto") => cfg.format = 0, Some("xz") => cfg.format = 1, Some("lzma") | Some("alone") => cfg.format = 2, _ => { eprintln!("xz: unknown format"); return 1; } } }
                 "suffix" => { cfg.suffix = need(&mut i); }
+                "compress" => decompress = false,
+                "check" => { match need(&mut i).as_deref() { Some("none") => cfg.check = 0, Some("crc32") => cfg.check = 1, Some("crc64") => cfg.check = 4, Some("sha256") => cfg.check = 10, _ => { eprintln!("xz: unknown check type"); return 1; } } }
+                "block-size" => { match need(&mut i).and_then(|v| parse_size(&v)) { Some(n) => cfg.block = n, None => { eprintln!("xz: bad block size"); return 1; } } }
+                "fast" => cfg.level = 0,
+                "best" => cfg.level = 9,
                 _ => { eprintln!("xz: unrecognized option '--{}'", name); return 1; }
             }
             continue;
@@ -308,8 +360,10 @@ pub fn main_xz(prog: &str, args: Vec<String>) -> i32 {
                 'v' => cfg.verbose = true,
                 'h' => { print!("{}", HELP); return 0; }
                 'V' => { println!("xz (unpack) {}", crate::VERSION); return 0; }
-                '0'..='9' | 'e' | 'z' => { if c == 'z' { decompress = false; } }
-                'T' | 'M' | 'S' | 'F' => {
+                '0'..='9' => cfg.level = c as u32 - '0' as u32,
+                'e' => {}
+                'z' => decompress = false,
+                'T' | 'M' | 'S' | 'F' | 'C' => {
                     let rest: String = chars[k..].iter().collect();
                     k = chars.len();
                     let v = if !rest.is_empty() { rest } else if i < args.len() { i += 1; args[i - 1].clone() } else { eprintln!("xz: option -{} needs an argument", c); return 1; };
@@ -317,6 +371,7 @@ pub fn main_xz(prog: &str, args: Vec<String>) -> i32 {
                         'T' => match v.parse::<usize>() { Ok(n) => threads = Some(n), Err(_) => { eprintln!("xz: bad thread count"); return 1; } },
                         'M' => match parse_size(&v) { Some(n) => cfg.opts.mem_limit = n, None => { eprintln!("xz: bad size"); return 1; } },
                         'S' => cfg.suffix = Some(v),
+                        'C' => match v.as_str() { "none" => cfg.check = 0, "crc32" => cfg.check = 1, "crc64" => cfg.check = 4, "sha256" => cfg.check = 10, _ => { eprintln!("xz: unknown check type"); return 1; } },
                         _ => match v.as_str() { "auto" => cfg.format = 0, "xz" => cfg.format = 1, "lzma" | "alone" => cfg.format = 2, _ => { eprintln!("xz: unknown format"); return 1; } },
                     }
                 }
@@ -325,15 +380,13 @@ pub fn main_xz(prog: &str, args: Vec<String>) -> i32 {
         }
     }
     cfg.opts.threads = match threads { Some(0) | None => cpus(), Some(t) => t };
+    cfg.cthreads = match threads { Some(0) => cpus(), None => 1, Some(t) => t };
     let _ = &cfg.name;
     if cfg.list { return if cfg.files.is_empty() { eprintln!("xz: --list does not support reading from standard input"); 1 } else { list_files(&cfg) }; }
-    if !decompress && !cfg.test {
-        eprintln!("xz: compression is not implemented in this build; use -d");
-        return 1;
-    }
     if cfg.files.is_empty() { cfg.files.push("-".to_string()); }
     let mut status = 0;
     let files = cfg.files.clone();
+    if !decompress && !cfg.test { for f in files.iter() { compress_file(&cfg, f, &mut status); } return status; }
     for f in files.iter() { process(&cfg, f, &mut status); }
     status
 }

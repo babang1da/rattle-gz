@@ -67,4 +67,26 @@ if "--skip-extract" not in sys.argv:
         res["extract_same_tree_as_gnu_tar"] = (diff.returncode == 0)
         print("same tree as GNU tar:", diff.returncode == 0, diff.stdout[:300])
         shutil.rmtree(tmp, ignore_errors=True); shutil.rmtree(tmp + "2", ignore_errors=True)
+# compression: our LZMA2 encoder against liblzma on the first 40 MB of Silesia (one run each: it is slow)
+sil = os.path.join(data, "silesia.tar")
+res["compress"] = []
+if "--skip-compress" not in sys.argv and os.path.exists(sil):
+    sample = os.path.join(data, "silesia-40mb.tar")
+    with open(sil, "rb") as a, open(sample, "wb") as b: b.write(a.read(40_000_000))
+    for lvl in (0, 3, 6):
+        for label, cmd in ((f"xz -{lvl}", ["xz", f"-{lvl}", "-T1", "-c", sample]), (f"unpack xz -{lvl}", [unpack, "xz", f"-{lvl}", "-c", sample])):
+            t = time.time(); size = 0
+            p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            h = hashlib.sha256()
+            blob = b""
+            while True:
+                b = p.stdout.read(1 << 20)
+                if not b: break
+                size += len(b); blob += b
+            p.wait(); w = time.time() - t
+            # verify with the reference decoder
+            q = subprocess.run(["xz", "-dc"], input=blob, capture_output=True)
+            ok = hashlib.sha256(q.stdout).hexdigest() == hashlib.sha256(open(sample, "rb").read()).hexdigest()
+            row = dict(task="compress silesia 40 MB", tool=label, wall=round(w, 2), size=size, ratio=round(40_000_000 / size, 3), decodes_to_input=ok)
+            print(row, flush=True); res["compress"].append(row)
 json.dump(res, open(outp, "w"), indent=1)
