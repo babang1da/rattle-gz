@@ -1,0 +1,44 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    name: build (proofs checked) and test
+    runs-on: ubuntu-latest
+    env:
+      TC: ${{ github.workspace }}/.toolchain
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache the verified Rattle toolchain
+        id: tc
+        uses: actions/cache@v4
+        with:
+          path: .toolchain/xa
+          key: rattle-toolchain-${{ hashFiles('scripts/fetch-toolchain.sh') }}
+      - name: Fetch and verify the toolchain (cache miss only)
+        if: steps.tc.outputs.cache-hit != 'true'
+        run: |
+          scripts/fetch-toolchain.sh "$TC"
+          rm -rf "$TC/a" "$TC/b" "$TC/xb"   # keep only the verified build A tree in the cache
+      - name: Check the compiler hash
+        run: |
+          ln -sfn "$TC/xa/rattle-x86_64-linux" "$TC/rattle"
+          echo "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0  $TC/rattle/bin/rattle" | sha256sum -c -
+      - name: Build with every proof checked
+        run: scripts/build.sh "$TC/rattle"
+      - name: Show what the build proved
+        run: cat bin/gz.build-log
+      - name: Test against GNU gzip and zlib
+        run: tests/run.sh
+      - name: Differential fuzz against GNU gzip
+        run: python3 -I tests/fuzz.py bin/gz 1000
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gz-linux-x86_64
+          path: |
+            bin/gz
+            bin/gz.build-log

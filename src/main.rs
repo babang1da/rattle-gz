@@ -18,7 +18,7 @@ usage: gz [OPTION]... [FILE]...
   -f, --force          overwrite output files, and read or write terminals
   -t, --test           check the integrity of compressed files
   -l, --list           list sizes of compressed files (-v adds method, crc and date)
-  -1 .. -9             compression level (--fast = -1, --best = -9, default -6)
+  -1 .. -9             compression level (--fast = -1, --best = -9, default -6); --level N takes 0 to 10
   -r, --recursive      walk directories
   -S, --suffix SUF     use suffix SUF instead of .gz
   -n, --no-name        do not save the file name and time when compressing; do not restore them when decompressing
@@ -107,6 +107,11 @@ fn cpus() -> usize {
     }
 }
 
+fn print_version() {
+    println!("gz {}", VERSION);
+    println!("deflate and inflate: the verified zlib example of anthropics/rattle (commit 3237c1496), Apache-2.0");
+}
+
 fn usage_error(msg: &str) -> i32 {
     eprintln!("gz: {}", msg);
     eprintln!("Try `gz --help' for more information.");
@@ -182,7 +187,7 @@ fn parse(args: Vec<String>) -> Result<Opts, i32> {
                     return Err(0);
                 }
                 "version" => {
-                    println!("gz {}", VERSION);
+                    print_version();
                     return Err(0);
                 }
                 "suffix" => o.suffix = Some(value("suffix")?),
@@ -208,6 +213,13 @@ fn parse(args: Vec<String>) -> Result<Opts, i32> {
                         "raw" | "deflate" => Format::Raw,
                         _ => return Err(usage_error(&format!("unknown format '{}': use gzip, zlib or raw", v))),
                     };
+                }
+                "level" => {
+                    let v = value("0-10")?;
+                    match v.parse::<u8>() {
+                        Ok(n) if n <= 10 => o.level = n,
+                        _ => return Err(usage_error(&format!("invalid level: {} (0 to 10)", v))),
+                    }
                 }
                 "max-output" => {
                     let v = value("bytes")?;
@@ -245,7 +257,7 @@ fn parse(args: Vec<String>) -> Result<Opts, i32> {
                     return Err(0);
                 }
                 'V' => {
-                    println!("gz {}", VERSION);
+                    print_version();
                     return Err(0);
                 }
                 'S' | 'p' | 'b' => {
@@ -397,8 +409,6 @@ fn stream(ctx: &mut Ctx) {
             Ok(d) => {
                 if d.garbage == 1 {
                     ctx.warn("stdin: decompression OK, trailing garbage ignored");
-                } else if d.garbage == 2 {
-                    ctx.warn("stdin: decompression OK, trailing zero bytes ignored");
                 }
                 if !ctx.o.test {
                     if let Err(e) = write_stdout(&d.data[..d.len]) {
@@ -536,8 +546,6 @@ fn file(ctx: &mut Ctx, path: &str) {
         };
         if d.garbage == 1 {
             ctx.warn(&format!("{}: decompression OK, trailing garbage ignored", path));
-        } else if d.garbage == 2 {
-            ctx.warn(&format!("{}: decompression OK, trailing zero bytes ignored", path));
         }
         if ctx.o.test {
             if ctx.o.verbose {

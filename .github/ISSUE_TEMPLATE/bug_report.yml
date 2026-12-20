@@ -1,0 +1,25 @@
+name: Bug report
+description: gz produced wrong output, rejected a valid file, accepted a corrupt one, or crashed
+labels: [bug]
+body:
+  - type: textarea
+    id: cmd
+    attributes:
+      label: The command and its output (with the exit status)
+      description: "For example `gz -dc broken.gz > /dev/null; echo $?`. If a file triggers it, say how it was made (`gzip -6`, `pigz`, ...), or attach it."
+      render: text
+    validations: { required: true }
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected, and what GNU gzip does with the same input
+      description: A data-corruption report is most useful with a `cmp` or a checksum of both outputs.
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: "`gz --version`, and whether the binary is from a release or built by you (`bin/gz.build-log` says if the proofs were checked)"
+  - type: input
+    id: env
+    attributes:
+      label: "CPU model and kernel (`uname -r`)"

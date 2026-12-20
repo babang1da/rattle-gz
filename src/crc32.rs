@@ -33,37 +33,72 @@ impl Crc {
         Crc { t }
     }
 
-    /// Continues `crc` (the value of everything before) over `data`.
-    pub fn update(&self, crc: u32, data: &[u8]) -> u32 {
+    /// One step over 16 bytes.
+    #[inline(always)]
+    fn step(t: &[[u32; 256]; 16], c: u32, b: &[u8]) -> u32 {
+        let w0 = u32::from_le_bytes([b[0], b[1], b[2], b[3]]) ^ c;
+        let w1 = u32::from_le_bytes([b[4], b[5], b[6], b[7]]);
+        let w2 = u32::from_le_bytes([b[8], b[9], b[10], b[11]]);
+        let w3 = u32::from_le_bytes([b[12], b[13], b[14], b[15]]);
+        t[15][(w0 & 0xff) as usize]
+            ^ t[14][((w0 >> 8) & 0xff) as usize]
+            ^ t[13][((w0 >> 16) & 0xff) as usize]
+            ^ t[12][(w0 >> 24) as usize]
+            ^ t[11][(w1 & 0xff) as usize]
+            ^ t[10][((w1 >> 8) & 0xff) as usize]
+            ^ t[9][((w1 >> 16) & 0xff) as usize]
+            ^ t[8][(w1 >> 24) as usize]
+            ^ t[7][(w2 & 0xff) as usize]
+            ^ t[6][((w2 >> 8) & 0xff) as usize]
+            ^ t[5][((w2 >> 16) & 0xff) as usize]
+            ^ t[4][(w2 >> 24) as usize]
+            ^ t[3][(w3 & 0xff) as usize]
+            ^ t[2][((w3 >> 8) & 0xff) as usize]
+            ^ t[1][((w3 >> 16) & 0xff) as usize]
+            ^ t[0][(w3 >> 24) as usize]
+    }
+
+    /// One lane: continues `crc` over `data`, one dependent chain.
+    fn update_one(&self, crc: u32, data: &[u8]) -> u32 {
         let t = &*self.t;
         let mut c = !crc;
         let mut chunks = data.chunks_exact(16);
         for b in &mut chunks {
-            let w0 = u32::from_le_bytes([b[0], b[1], b[2], b[3]]) ^ c;
-            let w1 = u32::from_le_bytes([b[4], b[5], b[6], b[7]]);
-            let w2 = u32::from_le_bytes([b[8], b[9], b[10], b[11]]);
-            let w3 = u32::from_le_bytes([b[12], b[13], b[14], b[15]]);
-            c = t[15][(w0 & 0xff) as usize]
-                ^ t[14][((w0 >> 8) & 0xff) as usize]
-                ^ t[13][((w0 >> 16) & 0xff) as usize]
-                ^ t[12][(w0 >> 24) as usize]
-                ^ t[11][(w1 & 0xff) as usize]
-                ^ t[10][((w1 >> 8) & 0xff) as usize]
-                ^ t[9][((w1 >> 16) & 0xff) as usize]
-                ^ t[8][(w1 >> 24) as usize]
-                ^ t[7][(w2 & 0xff) as usize]
-                ^ t[6][((w2 >> 8) & 0xff) as usize]
-                ^ t[5][((w2 >> 16) & 0xff) as usize]
-                ^ t[4][(w2 >> 24) as usize]
-                ^ t[3][(w3 & 0xff) as usize]
-                ^ t[2][((w3 >> 8) & 0xff) as usize]
-                ^ t[1][((w3 >> 16) & 0xff) as usize]
-                ^ t[0][(w3 >> 24) as usize];
+            c = Crc::step(t, c, b);
         }
         for &x in chunks.remainder() {
             c = t[0][((c ^ x as u32) & 0xff) as usize] ^ (c >> 8);
         }
         !c
+    }
+
+    /// Continues `crc` (the value of everything before) over `data`. A long input is cut into four lanes
+    /// that run side by side, since one chain of table lookups waits on itself; the lanes' CRCs are combined.
+    pub fn update(&self, crc: u32, data: &[u8]) -> u32 {
+        const LANES_FROM: usize = 1 << 14;
+        if data.len() < LANES_FROM {
+            return self.update_one(crc, data);
+        }
+        let t = &*self.t;
+        let lane = data.len() / 4 / 16 * 16;
+        let (a, rest) = data.split_at(lane);
+        let (b, rest) = rest.split_at(lane);
+        let (c, rest) = rest.split_at(lane);
+        let (d, tail) = rest.split_at(lane);
+        let (mut ca, mut cb, mut cc, mut cd) = (!crc, !0u32, !0u32, !0u32);
+        let mut o = 0usize;
+        while o < lane {
+            ca = Crc::step(t, ca, &a[o..o + 16]);
+            cb = Crc::step(t, cb, &b[o..o + 16]);
+            cc = Crc::step(t, cc, &c[o..o + 16]);
+            cd = Crc::step(t, cd, &d[o..o + 16]);
+            o += 16;
+        }
+        let n = lane as u64;
+        let mut total = combine(!ca, !cb, n);
+        total = combine(total, !cc, n);
+        total = combine(total, !cd, n);
+        self.update_one(total, tail)
     }
 }
 

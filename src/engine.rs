@@ -118,17 +118,6 @@ pub fn gunzip(input: &[u8], crc: &Crc, threads: usize, max_out: u64) -> Result<D
         let h = match gzip::parse_header(&input[pos..], crc) {
             Ok(h) => h,
             Err(e) => {
-                if members > 0 {
-                    // what follows the last member is not a member
-                    garbage = if input[pos..].iter().all(|&b| b == 0) { 2 } else { 1 };
-                    if let HeaderError::NotGzip = e {
-                        break;
-                    }
-                    if let HeaderError::Truncated = e {
-                        break;
-                    }
-                    break;
-                }
                 return Err(match e {
                     HeaderError::NotGzip => DecErr::NotGzip,
                     HeaderError::Method => DecErr::Method,
@@ -172,7 +161,11 @@ pub fn gunzip(input: &[u8], crc: &Crc, threads: usize, max_out: u64) -> Result<D
         if pos >= input.len() {
             break;
         }
-        if input[pos] != 0x1f {
+        // what starts with the magic bytes is a member, and must be a good one; anything else is trailing garbage
+        if input.len() - pos == 1 && input[pos] != 0 {
+            return Err(DecErr::Truncated); // one byte cannot start a member, and gzip calls it a cut-off file
+        }
+        if input.len() - pos < 2 || input[pos] != 0x1f || input[pos + 1] != 0x8b {
             garbage = if input[pos..].iter().all(|&b| b == 0) { 2 } else { 1 };
             break;
         }

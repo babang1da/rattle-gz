@@ -124,7 +124,8 @@ cat text.6.gz > garb.gz; printf 'trailing junk' >> garb.gz
 rc "trailing garbage is a warning" 2 "$G" -dc garb.gz
 cmp -s <("$G" -dc garb.gz 2>/dev/null) text && ok || bad "trailing garbage keeps data"
 cat text.6.gz > zpad.gz; head -c 100 /dev/zero >> zpad.gz
-rc "trailing zeros warning" 2 "$G" -dc zpad.gz
+rc "trailing zeros are ignored silently, as gzip does" 0 "$G" -dc zpad.gz
+printf "x" > one.junk; cat text.6.gz one.junk > cut1.gz; rc "one trailing byte is a cut-off file" 1 "$G" -t cut1.gz
 says "list header" "compressed        uncompressed  ratio uncompressed_name" "$G" -l text.6.gz
 a=$("$G" -l text.6.gz | tail -1 | awk '{print $1, $2, $3}'); b=$(gzip -l text.6.gz | tail -1 | awk '{print $1, $2}')
 [ "${a% *}" = "${b% *}" ] || [ "$(echo $a | awk '{print $1,$2}')" = "$b" ] && ok || bad "-l numbers match gzip" "$a vs $b"
@@ -176,6 +177,8 @@ rc "bad level combined" 0 "$G" -9k -c text
 rc "-dc combined" 0 "$G" -dc text.6.gz
 rc "--help" 0 "$G" --help
 says "version" "gz 0." "$G" -V
+rc "--level 10" 0 "$G" --level 10 -c text
+rc "--level 11 rejected" 1 "$G" --level 11 -c text
 rc "--suffix=" 0 "$G" --suffix=.x -c text
 cmp -s <("$G" --best -c text | "$G" -dc) text && ok || bad "--best"
 cmp -s <("$G" --fast -c text | "$G" -dc) text && ok || bad "--fast"

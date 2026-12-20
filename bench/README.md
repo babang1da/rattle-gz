@@ -1,0 +1,39 @@
+# Reproducing the benchmark
+
+Every number in the README comes from `bench/results.json`, which `bench/run.py` writes. To get your own:
+
+```sh
+bench/fetch-corpora.sh /tmp/gz-data          # Silesia, enwik8, Rattle sources, GitHub JSON, nginx log; SHA-256 pinned; ~700 MB
+bench/build-refs.sh /tmp/gz-refs             # libdeflate 1.27 and pigz 2.8 from source (needs a C compiler; GNU gzip is the system one)
+scripts/build.sh                             # bin/gz, with the proofs checked
+bench/run.py --data /tmp/gz-data --refs /tmp/gz-refs --gz bin/gz --work /tmp/gz-work --out bench/results.json
+bench/report.py bench/results.json           # bench/RESULTS.md and docs/img/*.svg
+```
+
+`bench/run.py --quick` runs levels 1, 6 and 9 once and takes a few minutes. The full run takes about half an hour.
+
+## Method
+
+- **Pinned CPUs.** Each command runs with CPU affinity limited to `--cpus` (default `0-3`), so a "4-thread" row never uses more than four cores,
+  and a single-thread row is one core of work. Run it on a quiet machine: the harness records the load average at the start and the end.
+- **What is timed.** Wall-clock around the child process (`perf_counter`), user+sys CPU and peak RSS from `wait4`. Input is a file argument
+  with a warm page cache. Decompression writes to `/dev/null`; compression writes to a file in `--work`.
+- **Best of N.** A table cell is the minimum over `--reps-dec` (5) or `--reps-comp` (2) runs; `results.json` also has the median wall time.
+  The minimum is the least affected by other jobs on a shared machine.
+- **One input for all decompressors.** The compressed file is `gzip -6 -n` of the corpus (GNU gzip is what produces most `.gz` files).
+  Each tool's output is hashed once, outside the timing, and compared with the original.
+- **Compression is verified too.** Every compressed output is decompressed with libdeflate's gzip (not with gz) and compared, outside the timing.
+- **Fair settings.** gz and pigz are compared at the same `-p`; pigz's default block is 128 KiB with a shared dictionary, gz's is 4 MiB independent
+  members (`-b`). libdeflate's gzip is single-threaded. Levels are the tools' own `-1` to `-9`; `libdeflate -12` is added as a ceiling.
+- **What is not measured.** Streaming from a pipe, huge files (gz holds the input and the output in memory), small-file startup beyond what the
+  nginx log shows, other CPUs. The verified decoder was tuned by its authors on one Zen 5 machine; results on other CPUs differ.
+
+## Corpora
+
+| File | Source | Bytes |
+|---|---|---:|
+| `silesia.tar` | Silesia corpus, `sun.aei.polsl.pl/~sdeor/corpus/silesia.zip`, sorted tar of its 12 files | 211,957,760 |
+| `enwik8` | `mattmahoney.net/dc/enwik8.zip` | 100,000,000 |
+| `rattle-src.tar` | `library/`, `logic/`, `examples/` of anthropics/rattle at commit 3237c1496 (source code) | 58,798,080 |
+| `github-events.json` | `json-iterator/test-data` `large-file.json` (GitHub event JSON) | 26,141,343 |
+| `nginx.log` | `elastic/examples` `nginx_logs` (access log) | 6,991,577 |
