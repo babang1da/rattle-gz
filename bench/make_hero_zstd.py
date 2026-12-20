@@ -33,18 +33,18 @@ body{{margin:0;width:1280px;height:820px;background:#0f1220;color:#e8eaf2;font-f
 .wrap{{padding:36px 56px}}
 h1{{font-size:56px;margin:0;letter-spacing:-1px}} h1 b{{color:#7b93ff}}
 p.s{{font-size:23px;color:#aab1d0;margin:8px 0 18px;max-width:1150px}}
-pre{{background:#171b30;border-radius:12px;padding:14px 22px;font-size:21px;line-height:1.45;margin:0 0 16px;color:#cfd5f0;font-family:ui-monospace,Menlo,Consolas,monospace}}
+pre{{background:#171b30;border-radius:12px;padding:14px 22px;font-size:20px;line-height:1.45;margin:0 0 16px;color:#cfd5f0;font-family:ui-monospace,Menlo,Consolas,monospace}}
 .c{{color:#7e87ad}} .g2{{color:#8be28b}}
 .card{{background:#171b30;border-radius:12px;padding:12px 24px;display:flex;flex-wrap:wrap;gap:0 40px}}
 .t{{width:100%;font-size:18px;color:#aab1d0;margin-bottom:4px}}
-.g{{width:560px;margin-bottom:6px}} .l{{font-size:17px;color:#8ea0ff;margin:2px 0}}
+.g{{width:520px;margin-bottom:6px}} .l{{font-size:17px;color:#8ea0ff;margin:2px 0}}
 .row{{display:flex;align-items:center;height:25px;font-size:17px}} .n{{width:132px}} .b{{height:16px;border-radius:3px;display:inline-block}} .v{{margin-left:10px;color:#fff}}
 .foot{{font-size:14px;color:#7e87ad;margin-top:8px}}
 </style><div class="wrap">
 <h1><b>unpack zstd</b>: a proved <code>zstd -d</code></h1>
 <p class="s">Zstandard decoding and .tar.zst extraction in Rattle: no C, checked for memory safety by the compiler. Decodes the same bytes as libzstd; {gm:.2f}x its time on average, {worst:.2f}x at worst.</p>
-<pre><span class="c">$ </span>unpack zstd -dc silesia.tar.zst | sha256sum    <span class="c"># byte-identical to zstd 1.5.7, every level tested</span>
-<span class="c">$ </span>unpack backup.tar.zst -C out/                <span class="g2"># refuses ../ and symlink escapes, limits window and output</span></pre>
+<pre><span class="c">$ </span>unpack zstd -dc silesia.tar.zst | sha256sum    <span class="c"># same bytes as zstd 1.5.7</span>
+<span class="c">$ </span>unpack backup.tar.zst -C out/                <span class="g2"># refuses ../ and symlink escapes</span></pre>
 <div class="card"><div class="t">Single-thread decompression speed, uncompressed MB/s, higher is better</div>{bars}</div>
 <div class="foot">{cpu}; best of {res["meta"]["runs"]}; reference: zstd 1.5.7 (C); reproduce with bench/zstd_bench.py. Proved: no undefined behavior in Rattle's model. Not proved: that it matches RFC 8878 (tested instead): docs/ZSTD.md</div>
 </div>"""
@@ -65,7 +65,7 @@ p{{font-size:32px;color:#aab1d0;margin:14px 0 46px;max-width:1050px}}
 <div class="f">github.com/babang1da/rattle-gz &nbsp;|&nbsp; benchmark and tests reproducible from bench/ and tests/</div></div>"""
 sp = os.path.join(tmp, "social.html"); open(sp, "w").write(soc)
 if chrome:
-    for h, out, size in ((hp, "zstd-hero.png", "1280,820"), (sp, "zstd-social.png", "1280,640")):
+    for h, out, size in ((hp, "zstd-hero.png", "1280,640"), (sp, "zstd-social.png", "1280,640")):
         subprocess.run([chrome, "--headless", "--no-sandbox", "--disable-gpu", "--hide-scrollbars", f"--screenshot={img}/{out}", f"--window-size={size}", "file://" + h],
                        check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         print("wrote", os.path.join(img, out))

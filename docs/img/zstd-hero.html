@@ -1,0 +1,20 @@
+<!doctype html><meta charset="utf-8"><style>
+body{margin:0;width:1280px;height:820px;background:#0f1220;color:#e8eaf2;font-family:Inter,Helvetica,Arial,sans-serif}
+.wrap{padding:36px 56px}
+h1{font-size:56px;margin:0;letter-spacing:-1px} h1 b{color:#7b93ff}
+p.s{font-size:23px;color:#aab1d0;margin:8px 0 18px;max-width:1150px}
+pre{background:#171b30;border-radius:12px;padding:14px 22px;font-size:20px;line-height:1.45;margin:0 0 16px;color:#cfd5f0;font-family:ui-monospace,Menlo,Consolas,monospace}
+.c{color:#7e87ad} .g2{color:#8be28b}
+.card{background:#171b30;border-radius:12px;padding:12px 24px;display:flex;flex-wrap:wrap;gap:0 40px}
+.t{width:100%;font-size:18px;color:#aab1d0;margin-bottom:4px}
+.g{width:520px;margin-bottom:6px} .l{font-size:17px;color:#8ea0ff;margin:2px 0}
+.row{display:flex;align-items:center;height:25px;font-size:17px} .n{width:132px} .b{height:16px;border-radius:3px;display:inline-block} .v{margin-left:10px;color:#fff}
+.foot{font-size:14px;color:#7e87ad;margin-top:8px}
+</style><div class="wrap">
+<h1><b>unpack zstd</b>: a proved <code>zstd -d</code></h1>
+<p class="s">Zstandard decoding and .tar.zst extraction in Rattle: no C, checked for memory safety by the compiler. Decodes the same bytes as libzstd; 1.45x its time on average, 1.82x at worst.</p>
+<pre><span class="c">$ </span>unpack zstd -dc silesia.tar.zst | sha256sum    <span class="c"># same bytes as zstd 1.5.7</span>
+<span class="c">$ </span>unpack backup.tar.zst -C out/                <span class="g2"># refuses ../ and symlink escapes</span></pre>
+<div class="card"><div class="t">Single-thread decompression speed, uncompressed MB/s, higher is better</div><div class="g"><div class="l">Silesia -3</div><div class="row"><span class="n">zstd -d (C)</span><span class="b" style="width:38.0%;background:#8a8a8a"></span><span class="v">546 MB/s</span></div><div class="row"><span class="n">unpack zstd -d</span><span class="b" style="width:22.5%;background:#3b5bdb"></span><span class="v">324 MB/s</span></div></div><div class="g"><div class="l">Silesia -19</div><div class="row"><span class="n">zstd -d (C)</span><span class="b" style="width:20.1%;background:#8a8a8a"></span><span class="v">290 MB/s</span></div><div class="row"><span class="n">unpack zstd -d</span><span class="b" style="width:16.0%;background:#3b5bdb"></span><span class="v">230 MB/s</span></div></div><div class="g"><div class="l">enwik8 -3</div><div class="row"><span class="n">zstd -d (C)</span><span class="b" style="width:31.3%;background:#8a8a8a"></span><span class="v">451 MB/s</span></div><div class="row"><span class="n">unpack zstd -d</span><span class="b" style="width:19.8%;background:#3b5bdb"></span><span class="v">285 MB/s</span></div></div><div class="g"><div class="l">enwik8 -19</div><div class="row"><span class="n">zstd -d (C)</span><span class="b" style="width:11.2%;background:#8a8a8a"></span><span class="v">161 MB/s</span></div><div class="row"><span class="n">unpack zstd -d</span><span class="b" style="width:9.7%;background:#3b5bdb"></span><span class="v">140 MB/s</span></div></div><div class="g"><div class="l">Linux src -3</div><div class="row"><span class="n">zstd -d (C)</span><span class="b" style="width:37.1%;background:#8a8a8a"></span><span class="v">534 MB/s</span></div><div class="row"><span class="n">unpack zstd -d</span><span class="b" style="width:31.8%;background:#3b5bdb"></span><span class="v">457 MB/s</span></div></div><div class="g"><div class="l">Linux src -19</div><div class="row"><span class="n">zstd -d (C)</span><span class="b" style="width:31.7%;background:#8a8a8a"></span><span class="v">457 MB/s</span></div><div class="row"><span class="n">unpack zstd -d</span><span class="b" style="width:25.4%;background:#3b5bdb"></span><span class="v">366 MB/s</span></div></div></div>
+<div class="foot">AMD EPYC Processor (with IBPB); best of 5; reference: zstd 1.5.7 (C); reproduce with bench/zstd_bench.py. Proved: no undefined behavior in Rattle's model. Not proved: that it matches RFC 8878 (tested instead): docs/ZSTD.md</div>
+</div>

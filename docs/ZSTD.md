@@ -50,7 +50,14 @@ Where the reference accepts a file that unpack refuses, that is on purpose; the 
 
 ## Speed
 
-@@SPEED@@
+Single thread, output to `/dev/null`, against the reference C `zstd -d` 1.5.7 (Debian build), the same file for both, best of 5, on a shared 8-core AMD EPYC server (load 3 to 6; each decoder pinned to its own CPU).
+**unpack takes 1.45x the time of the C decoder on average (geometric mean over 16 files), 1.82x at worst, 1.15x at best.** It is slower than libzstd, which is hand-tuned C with assembly for Huffman, and does not try to beat it;
+the aim was to stay within 2x. Peak memory is the same for ordinary frames and about 1.5x the window for `--long=27` frames (194 MB against 133 MB). Full table, with compressed sizes: [bench/ZSTD-RESULTS.md](../bench/ZSTD-RESULTS.md).
+Level 22 was measured on Silesia only (it compresses at about 1 MB/s); the other corpora were tested for identity at level 22 but not timed.
+
+![unpack zstd -d against zstd -d](img/zstd-hero.png)
+
+Reproduce: `bench/fetch-zstd-ref.sh DIR` (reference zstd, checksum-pinned), `bench/fetch-corpora.sh DATA` plus the Linux tar (see bench/README.md), then `bench/zstd_bench.py DATA bin/unpack DIR/zstd`.
 
 ## What is proved, and what is not
 
@@ -76,4 +83,12 @@ All of this is in the repository and runs from `tests/`:
 
 Not done: `decodecorpus` (the zstd project's random-frame generator, a C program: there is no C compiler on the build host), and fuzzing with coverage guidance.
 
-@@RESULTS@@
+## Correctness results of the last run
+
+- `tests/zstd_test.py`: 224 checks, 0 failed (golden files of the zstd project, 28 levels of its inputs, 72 strategy/window/target-length combinations, 5 minimum-match sizes, dictionaries, frame layouts, limits, `gz --format zstd`).
+- `tests/zstd_corpus.sh`: 42 compress-and-compare runs, 0 failed: Silesia, enwik8 and the first 300 MiB of Linux 6.12 at zstd levels 1, 3, 5, 9, 12, 15, 19, `-3 --long=27`, `-19 --long=27`, `--ultra -22`, `--ultra -22 --long=27`, `-3 --no-check`, `-3 --zstd=wlog=18` (as run; byte-identical SHA-256, `-t` passes, file-to-file mode).
+- `tests/fuzz_zstd.py`: 90,000 mutated frames (seeds 21 to 26) with no crash, panic or hang and no disagreement with libzstd, except about 1% of cases (a Huffman stream whose bits are not all used, or whose last byte is zero) where unpack refuses and libzstd's fast path accepts: a documented strictness.
+  An earlier 15,000-case run found the one real difference (libzstd refuses a set reserved bit in the sequence modes byte, we ignored it); it is fixed and tested.
+- `tests/zstd_unpack_test.py`: 26 hostile tars give the same verdicts as `.tar.zst`; a 1 GiB zeros bomb is stopped by the ratio limit.
+- Proofs: `scripts/build-unpack.sh` and `scripts/build.sh` both end with `verdict ok` (about 2 and 9 minutes).
+

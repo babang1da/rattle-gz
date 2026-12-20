@@ -282,6 +282,13 @@ tests/unpack.sh                       # xz round trips, the official files, host
 GZ_UNPROVED=1 scripts/build-unpack.sh # development build without the proofs
 ```
 
+## Zstandard: `unpack zstd -d`, `.tar.zst` and `gz --format zstd`
+
+The same toolkit decodes Zstandard (RFC 8878), written in Rattle with no C: `unpack zstd -d FILE.zst` (also as `zstd`, `unzstd`, `zstdcat`; `-d -c -k -f -t -l -D --long --memory --max-output`),
+`unpack ARCHIVE.tar.zst -C DIR` with the same extraction policy as for tar, tar.gz, tar.xz and zip, and `gz --format zstd -d`. It is byte-identical to libzstd 1.5.7 on Silesia, enwik8 and a Linux source tar compressed at every level we tried
+(1 to 19, `--long`, `--ultra -22`), on the zstd project's golden files, dictionaries and a differential fuzzer, and takes 1.45x the time of the C `zstd -d` on average (single thread; 1.82x at worst).
+The window size and the output size are limited before memory is spent. Proved: no undefined behavior in Rattle's model; not proved: that it matches the RFC (tested instead). Details, numbers and limits: [docs/ZSTD.md](docs/ZSTD.md).
+
 ## Credit and license
 
 The deflate and inflate engines, the formal specification and the proofs are the work of the authors of Anthropic's Rattle zlib example (Apache-2.0), who build on
