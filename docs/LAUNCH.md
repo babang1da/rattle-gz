@@ -161,8 +161,8 @@ include_bytes, there is no C in the repo, and the compiler's --proved build chec
 (80/80 official test files give the same bytes and verdict as xz 5.8.1, round trips, 5,800 fuzz runs without a crash), not proved. Rattle is "not security audited" and the compiler I used is an unofficial prebuilt one
 checked against a second independent build (docs/TOOLCHAIN.md); this is a better bet than C for hostile input, not a sandbox.
 
-Numbers (8 shared CPUs, so noisy; every number reproducible from bench/): xz decode is 1.6x slower than liblzma on one thread (Silesia 4.6 s vs 2.9 s; kernel tarball 14.4 s vs 8.7 s) and 1.6x slower with -T4; output is
-byte-identical to xz and 7-Zip. Extracting linux-6.12.123.tar.xz (92,509 files) takes 12.6 s against 15.6 s for GNU tar with xz -T4, same tree. 42 hostile archives built from scratch: all handled, nothing written outside the target;
+Numbers (8 shared CPUs, so noisy; every number reproducible from bench/): xz decode is 1.6x slower than liblzma on one thread (Silesia 4.4 s vs 2.7 s; kernel tarball 14.1 s vs 7.9 s) and 1.5-1.6x slower with -T4; output is
+byte-identical to xz and 7-Zip. Extracting linux-6.12.123.tar.xz (92,509 files) takes 9.7 s against 17.0 s for GNU tar with xz -T4 (15.3 s vs 15.6 s with one decoder thread), same tree. 42 hostile archives built from scratch: all handled, nothing written outside the target;
 GNU tar 1.35 refuses `..` too but keeps symlinks that point outside. Limits: Linux x86-64, no RISC-V filter, no encryption, DEFLATE for tar.gz and zip is my own decoder (gz has the verified one), and the compressor
 (xz -0..-6) is basic: 12% larger than xz -6.
 ```
@@ -187,6 +187,6 @@ tests/make_evil.py, and the table shows what GNU tar does with the same files. H
 | Refuses 42 hostile and odd archives built from scratch, nothing written outside the target | "secure", "safe against all archives", a sandbox (races and the compiler are out of scope; Rattle is not security audited) |
 | Memory safety of the whole executable is proved by the Rattle compiler's verdict | the xz or DEFLATE decoders are proved correct (they are tested); the policy is proved |
 | xz output byte-identical to xz 5.8.1 and 7-Zip 25.01 on 80 official files, Silesia and the kernel tarball | faster than xz or 7-Zip (it is 1.6x slower, on one thread and with `-T4`) |
-| Extracts the kernel tarball in 12.6 s vs 15.6 s for GNU tar with xz -T4 (same tree), noisy shared machine | faster than bsdtar (not measured: bsdtar was not available) |
+| Extracts the kernel tarball in 9.7 s vs 17.0 s for GNU tar with xz -T4, 15.3 s vs 15.6 s single-threaded (same tree; noisy shared machine) | faster than bsdtar (not measured: bsdtar was not available) |
 | No build scripts, no macros, no `include_bytes`, no C in the repository | that this makes a backdoor impossible (the compiler and its prebuilt binary are trusted: docs/TOOLCHAIN.md) |
 | An LZMA2 encoder for presets 0 to 6 that real `xz -d` accepts | a competitive compressor (12% larger than `xz -6`) |

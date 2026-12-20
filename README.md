@@ -221,40 +221,40 @@ target (as designed) and extracts everything else it is given; it has no size, r
 
 | tool | wall s | output MB/s | peak RSS MiB | vs `xz -T1` | same output |
 |---|---:|---:|---:|---:|:-:|
-| xz -T1 -d (liblzma 5.8.1) | 2.88 | 74 | 18 | 1.00x | yes |
-| 7zz -mmt1 (7-Zip 25.01) | 2.81 | 76 | 18 | 0.98x | yes |
-| unpack xz -T1 -d | 4.62 | 46 | 18 | 1.61x | yes |
+| xz -T1 -d (liblzma 5.8.1) | 2.73 | 78 | 18 | 1.00x | yes |
+| 7zz -mmt1 (7-Zip 25.01) | 2.69 | 79 | 18 | 0.98x | yes |
+| unpack xz -T1 -d | 4.41 | 48 | 18 | 1.62x | yes |
 
 **Decoding:** Silesia tar, `xz -6 -T4 --block-size=4MiB`, 50 blocks (212 MB out)
 
 | tool | wall s | output MB/s | peak RSS MiB | vs `xz -T1` | same output |
 |---|---:|---:|---:|---:|:-:|
-| xz -T1 -d (liblzma 5.8.1) | 2.61 | 81 | 18 | 1.00x | yes |
-| 7zz -mmt1 (7-Zip 25.01) | 2.67 | 79 | 18 | 1.03x | yes |
-| unpack xz -T1 -d | 4.49 | 47 | 18 | 1.72x | yes |
-| xz -T4 -d | 0.87 | 244 | 60 | 0.33x | yes |
-| 7zz -mmt4 | 0.84 | 253 | 30 | 0.32x | yes |
-| unpack xz -T4 -d | 1.38 | 154 | 62 | 0.53x | yes |
+| xz -T1 -d (liblzma 5.8.1) | 2.76 | 77 | 18 | 1.00x | yes |
+| 7zz -mmt1 (7-Zip 25.01) | 2.56 | 83 | 18 | 0.93x | yes |
+| unpack xz -T1 -d | 4.30 | 49 | 18 | 1.56x | yes |
+| xz -T4 -d | 0.82 | 257 | 58 | 0.30x | yes |
+| 7zz -mmt4 | 0.81 | 260 | 30 | 0.30x | yes |
+| unpack xz -T4 -d | 1.27 | 167 | 63 | 0.46x | yes |
 
 **Decoding:** Linux 6.12.123 tarball from kernel.org, 62 blocks (1.56 GB out)
 
 | tool | wall s | output MB/s | peak RSS MiB | vs `xz -T1` | same output |
 |---|---:|---:|---:|---:|:-:|
-| xz -T1 -d (liblzma 5.8.1) | 8.69 | 180 | 19 | 1.00x | yes |
-| 7zz -mmt1 (7-Zip 25.01) | 9.77 | 160 | 19 | 1.12x | yes |
-| unpack xz -T1 -d | 14.36 | 109 | 19 | 1.65x | yes |
-| xz -T4 -d | 2.72 | 573 | 249 | 0.31x | yes |
-| 7zz -mmt4 | 2.97 | 524 | 118 | 0.34x | yes |
-| unpack xz -T4 -d | 4.48 | 348 | 205 | 0.52x | yes |
+| xz -T1 -d (liblzma 5.8.1) | 7.91 | 197 | 18 | 1.00x | yes |
+| 7zz -mmt1 (7-Zip 25.01) | 9.63 | 162 | 19 | 1.22x | yes |
+| unpack xz -T1 -d | 14.08 | 111 | 19 | 1.78x | yes |
+| xz -T4 -d | 2.40 | 650 | 246 | 0.30x | yes |
+| 7zz -mmt4 | 2.63 | 593 | 118 | 0.33x | yes |
+| unpack xz -T4 -d | 3.87 | 403 | 204 | 0.49x | yes |
 
-**Honest reading.** `unpack xz -d` is **byte-identical** to liblzma and 7-Zip on every file, and takes **1.6x as long as `xz -T1` on one thread** on Silesia (1.7x on the kernel tarball): it is not faster than the C decoders and does not claim to be.
-The limit we had set for this project was 3x; it was not reached. With threads, files written by `xz -T` (many blocks, like the kernel.org tarballs) decode 3.3x and 3.2x faster with `-T4` than with `-T1`, which is still 1.6x slower than `xz -T4` and 1.5x to 1.6x slower than `7zz -mmt4`.
+**Honest reading.** `unpack xz -d` is **byte-identical** to liblzma and 7-Zip on every file, and takes **1.6x as long as `xz -T1` on one thread** on Silesia (1.8x on the kernel tarball): it is not faster than the C decoders and does not claim to be.
+The limit we had set for this project was 3x; it was not reached. With threads, files written by `xz -T` (many blocks, like the kernel.org tarballs) decode 3.4x and 3.6x faster with `-T4` than with `-T1`, which is still 1.5x and 1.6x slower than `xz -T4` and 1.6x and 1.5x slower than `7zz -mmt4`.
 A single-block file decodes on one core whatever the tool. Memory: one thread uses the same ~18 MiB as xz (the dictionary of a preset 6 file); `-T4` holds up to six decoded blocks in flight.
-The machine was shared with other jobs while this ran (load average 7.6 on 8 CPUs), so absolute numbers are noisy; read the ratios.
+The machine was shared with other jobs while this ran (load average 3.4 on 8 CPUs, measured with `nice`), so absolute numbers are noisy; read the ratios. An earlier run at load 7.6 gave the same decode ratios.
 
 ## Extracting the Linux kernel tarball
 
-`unpack linux-6.12.123.tar.xz -C DIR` writes 92,509 entries (1.49 GB) in **12.6 s with 4 decoder threads, against 15.6 s for `tar -xJf` with `xz -T4`** (1.24x faster), and in 19.8 s on one decoder thread against 20.4 s for `tar` with `xz -T1` (about the same) (best of 4; peak RSS 229 and 34 MiB against 238 and 19). Decoding and applying the policy without writing anything takes 4.2 s, so on this machine creating the files dominates; `unpack` overlaps decoding and writing on two threads. `diff -r` finds the two extracted trees identical. `bsdtar` was not available here, so it is not compared.
+`unpack linux-6.12.123.tar.xz -C DIR` writes 92,509 entries (1.49 GB) in **9.7 s with 4 decoder threads, against 17.0 s for `tar -xJf` with `xz -T4`** (1.76x faster), and in 15.3 s on one decoder thread against 15.6 s for `tar` with `xz -T1` (about the same) (best of 4; peak RSS 240 and 34 MiB against 241 and 19). Decoding and applying the policy without writing anything takes 4.4 s, so on this machine creating the files dominates; `unpack` overlaps decoding and writing on two threads. The `tar` rows are noisy (here `tar` with `xz -T1` beat `xz -T4`; an earlier run at higher load gave 15.6 s against unpack's 12.6 s). `diff -r` finds the two extracted trees identical. `bsdtar` was not available here, so it is not compared.
 
 ## What is proved, and what is not
 

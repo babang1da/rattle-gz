@@ -7,7 +7,7 @@ mod unpack;
 mod xz;
 mod zip;
 
-pub const VERSION: &str = "0.1.0";
+pub const VERSION: &str = "0.2.0";
 
 fn main() {
     let mut args: Vec<String> = std::env::args().collect();
