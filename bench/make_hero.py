@@ -58,3 +58,26 @@ if chrome:
     print("wrote", os.path.join(img, "hero.png"))
 else:
     print("no chromium: wrote docs/img/hero.html only")
+
+# social preview, 1280x640
+gm = lambda xs: __import__("math").exp(sum(__import__("math").log(x) for x in xs) / len(xs))
+corp = [x for x in dict.fromkeys(r["corpus"] for r in rows)]
+sp = gm([get(k, "decompress", "gzip 1.13")["wall_min"] / get(k, "decompress", "gz -p 1")["wall_min"] for k in corp])
+cs = gm([get(k, "compress", "gzip 1.13", 6)["wall_min"] / get(k, "compress", "gz -p 1", 6)["wall_min"] for k in corp])
+soc = f"""<!doctype html><meta charset="utf-8"><style>
+body{{margin:0;width:1280px;height:640px;background:#0f1220;color:#e8eaf2;font-family:Inter,Helvetica,Arial,sans-serif}}
+.w{{padding:70px 80px}} h1{{font-size:110px;margin:0;letter-spacing:-2px}} h1 b{{color:#7b93ff}}
+p{{font-size:34px;color:#aab1d0;margin:14px 0 50px;max-width:1000px}}
+.k{{display:flex;gap:28px}} .c{{background:#171b30;border-radius:16px;padding:22px 30px}} .c div{{font-size:64px;font-weight:700;color:#8be28b}} .c span{{font-size:22px;color:#aab1d0}}
+.f{{position:absolute;bottom:30px;left:80px;font-size:20px;color:#7e87ad}}
+</style><div class="w"><h1><b>gz</b> gzip, proved</h1>
+<p>Drop-in gzip/pigz CLI on Anthropic's formally verified deflate. Written in Rattle. One 0.5 MB static binary.</p>
+<div class="k"><div class="c"><div>{sp:.1f}x</div><span>faster decompression than GNU gzip</span></div>
+<div class="c"><div>{cs:.1f}x</div><span>faster compression at -6, smaller output</span></div>
+<div class="c"><div>0.97x</div><span>libdeflate decompression speed (a tie, not a win)</span></div></div>
+<div class="f">github.com/babang1da/rattle-gz &nbsp;|&nbsp; benchmark: 5 corpora, Zen 3, reproducible from bench/</div></div>"""
+sp_path = os.path.join(tmp, "social.html"); open(sp_path, "w").write(soc)
+if chrome:
+    subprocess.run([chrome, "--headless", "--no-sandbox", "--disable-gpu", "--hide-scrollbars", f"--screenshot={img}/social.png", "--window-size=1280,640", "file://" + sp_path],
+                   check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    print("wrote", os.path.join(img, "social.png"))
