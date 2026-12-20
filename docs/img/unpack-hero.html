@@ -1,0 +1,28 @@
+<!doctype html><meta charset="utf-8"><style>
+body{margin:0;width:1280px;height:880px;background:#0f1220;color:#e8eaf2;font-family:Inter,Helvetica,Arial,sans-serif}
+.wrap{padding:36px 56px}
+h1{font-size:60px;margin:0;letter-spacing:-1px} h1 b{color:#7b93ff}
+p.s{font-size:23px;color:#aab1d0;margin:10px 0 20px;max-width:1150px;line-height:1.35}
+pre{background:#171b30;border-radius:12px;padding:16px 22px;font-size:17px;line-height:1.45;margin:0 0 18px;color:#cfd5f0;font-family:ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap}
+.c{color:#7e87ad} .r{color:#ffb86b}
+.card{background:#171b30;border-radius:12px;padding:14px 24px;margin-bottom:14px}
+.t{font-size:18px;color:#aab1d0;margin-bottom:6px}
+.row{display:flex;align-items:center;height:32px;font-size:20px} .n{width:190px} .b{height:20px;border-radius:4px;display:inline-block} .v{margin-left:12px;color:#fff}
+.foot{font-size:15px;color:#7e87ad;margin-top:6px}
+</style><div class="wrap">
+<h1><b>unpack</b>: safe tar, zip and xz</h1>
+<p class="s">One static binary that unpacks tar, tar.gz, tar.xz and zip and refuses zip slip, symlink escapes and bombs. Written in Rattle: no build scripts, no macros, no include_bytes, the places the 2024 xz backdoor hid in.</p>
+<pre><span class="c">$ </span>unpack zipslip.tar -C out/    <span class="c"># tar with ../evil.txt</span>
+<span class="r">refused     ../evil.txt  [path-traversal] ../evil.txt
+unpack: /tmp/evil/zipslip.tar: extracted 1 of 2 entries (0.0 MiB), refused 1, neutralised 0 [0.00s]</span>
+<span class="c">$ </span>unpack symlink-then-write.tar -C out/    <span class="c"># symlink to ../ then a file under it</span>
+<span class="r">refused     a  [symlink-escape] -&gt; ../
+unpack: /tmp/evil/symlink-then-write.tar: extracted 1 of 2 entries (0.0 MiB), refused 1, neutralised 0 [0.00s]</span>
+<span class="c">$ </span>unpack bomb-1g.tar.xz -C out/    <span class="c"># 1 GiB of zeros in 150 KB</span>
+<span class="r">unpack: /tmp/evil/bomb-1g.tar.xz: ratio-limit: 157285888 bytes out of 156368 bytes in is more than 1000:1
+unpack: /tmp/evil/bomb-1g.tar.xz: extracted 1 of 1 entries (150.0 MiB), refused 0, neutralised 0 [0.58s]</span>
+</pre>
+<div class="card"><div class="t">xz decompression, Silesia (212 MB), one thread, output MB/s, higher is better (outputs are byte-identical)</div><div class="row"><span class="n">xz -T1 (liblzma)</span><span class="b" style="width:56.5%;background:#8a8a8a"></span><span class="v">74 MB/s</span></div><div class="row"><span class="n">7-Zip 7zz</span><span class="b" style="width:58.0%;background:#d95f02"></span><span class="v">76 MB/s</span></div><div class="row"><span class="n">unpack xz</span><span class="b" style="width:35.3%;background:#3b5bdb"></span><span class="v">46 MB/s</span></div></div>
+<div class="card"><div class="t">42 hostile and odd archives built from scratch (tests/make_evil.py): every one refused, neutralised or extracted as expected; nothing written outside the target</div></div>
+<div class="foot">xz (XZ Utils) 5.8.1; 7-Zip 7-Zip (z) 25.01 (x64) : Copyright (c) 19; load average at start 7.6 on a shared machine; reproduce with bench/. Proved: memory safety, not the xz format itself (docs/PROOF-UNPACK.md)</div>
+</div>

@@ -1,8 +1,8 @@
 {
  "loadavg_at_start": [
-  12.53564453125,
-  12.44091796875,
-  11.484375
+  7.58251953125,
+  9.20068359375,
+  9.302734375
  ],
  "machine": {
   "cpus": 8,
@@ -13,10 +13,10 @@
   {
    "corpus": "silesia.tar.xz",
    "tool": "xz -T1 -d (liblzma 5.8.1)",
-   "wall": 2.906,
-   "rss_mib": 18.5,
+   "wall": 2.878,
+   "rss_mib": 18.4,
    "out_bytes": 211957760,
-   "mb_s": 72.9,
+   "mb_s": 73.6,
    "sha256": "647d4ca1b78e19a45a90be9c80eea336b57e747bb40ce26bef2d0d59bc272684",
    "identical": true,
    "rc": 0
@@ -24,10 +24,10 @@
   {
    "corpus": "silesia.tar.xz",
    "tool": "7zz -mmt1 (7-Zip 25.01)",
-   "wall": 4.893,
-   "rss_mib": 18.5,
+   "wall": 2.809,
+   "rss_mib": 18.4,
    "out_bytes": 211957760,
-   "mb_s": 43.3,
+   "mb_s": 75.5,
    "sha256": "647d4ca1b78e19a45a90be9c80eea336b57e747bb40ce26bef2d0d59bc272684",
    "identical": true,
    "rc": 0
@@ -35,10 +35,10 @@
   {
    "corpus": "silesia.tar.xz",
    "tool": "unpack xz -T1 -d",
-   "wall": 5.279,
-   "rss_mib": 18.5,
+   "wall": 4.621,
+   "rss_mib": 18.4,
    "out_bytes": 211957760,
-   "mb_s": 40.2,
+   "mb_s": 45.9,
    "sha256": "647d4ca1b78e19a45a90be9c80eea336b57e747bb40ce26bef2d0d59bc272684",
    "identical": true,
    "rc": 0
@@ -46,10 +46,10 @@
   {
    "corpus": "silesia-mt.tar.xz",
    "tool": "xz -T1 -d (liblzma 5.8.1)",
-   "wall": 3.163,
-   "rss_mib": 18.5,
+   "wall": 2.609,
+   "rss_mib": 18.4,
    "out_bytes": 211957760,
-   "mb_s": 67.0,
+   "mb_s": 81.2,
    "sha256": "647d4ca1b78e19a45a90be9c80eea336b57e747bb40ce26bef2d0d59bc272684",
    "identical": true,
    "rc": 0
@@ -57,10 +57,10 @@
   {
    "corpus": "silesia-mt.tar.xz",
    "tool": "7zz -mmt1 (7-Zip 25.01)",
-   "wall": 3.075,
-   "rss_mib": 18.5,
+   "wall": 2.675,
+   "rss_mib": 18.4,
    "out_bytes": 211957760,
-   "mb_s": 68.9,
+   "mb_s": 79.2,
    "sha256": "647d4ca1b78e19a45a90be9c80eea336b57e747bb40ce26bef2d0d59bc272684",
    "identical": true,
    "rc": 0
@@ -68,10 +68,10 @@
   {
    "corpus": "silesia-mt.tar.xz",
    "tool": "unpack xz -T1 -d",
-   "wall": 4.605,
-   "rss_mib": 18.5,
+   "wall": 4.489,
+   "rss_mib": 18.4,
    "out_bytes": 211957760,
-   "mb_s": 46.0,
+   "mb_s": 47.2,
    "sha256": "647d4ca1b78e19a45a90be9c80eea336b57e747bb40ce26bef2d0d59bc272684",
    "identical": true,
    "rc": 0
@@ -79,10 +79,10 @@
   {
    "corpus": "silesia-mt.tar.xz",
    "tool": "xz -T4 -d",
-   "wall": 0.974,
-   "rss_mib": 58.1,
+   "wall": 0.868,
+   "rss_mib": 59.5,
    "out_bytes": 211957760,
-   "mb_s": 217.6,
+   "mb_s": 244.1,
    "sha256": "647d4ca1b78e19a45a90be9c80eea336b57e747bb40ce26bef2d0d59bc272684",
    "identical": true,
    "rc": 0
@@ -90,10 +90,10 @@
   {
    "corpus": "silesia-mt.tar.xz",
    "tool": "7zz -mmt4",
-   "wall": 0.943,
-   "rss_mib": 30.4,
+   "wall": 0.838,
+   "rss_mib": 30.3,
    "out_bytes": 211957760,
-   "mb_s": 224.9,
+   "mb_s": 252.9,
    "sha256": "647d4ca1b78e19a45a90be9c80eea336b57e747bb40ce26bef2d0d59bc272684",
    "identical": true,
    "rc": 0
@@ -101,10 +101,10 @@
   {
    "corpus": "silesia-mt.tar.xz",
    "tool": "unpack xz -T4 -d",
-   "wall": 1.58,
+   "wall": 1.38,
    "rss_mib": 61.9,
    "out_bytes": 211957760,
-   "mb_s": 134.1,
+   "mb_s": 153.5,
    "sha256": "647d4ca1b78e19a45a90be9c80eea336b57e747bb40ce26bef2d0d59bc272684",
    "identical": true,
    "rc": 0
@@ -112,10 +112,10 @@
   {
    "corpus": "linux.tar.xz",
    "tool": "xz -T1 -d (liblzma 5.8.1)",
-   "wall": 8.657,
-   "rss_mib": 18.5,
+   "wall": 8.691,
+   "rss_mib": 18.6,
    "out_bytes": 1559726080,
-   "mb_s": 180.2,
+   "mb_s": 179.5,
    "sha256": "97ddd04931d508979a21a044d74eb1978c744c72b7cdb817e98825611277ddb7",
    "identical": true,
    "rc": 0
@@ -123,10 +123,10 @@
   {
    "corpus": "linux.tar.xz",
    "tool": "7zz -mmt1 (7-Zip 25.01)",
-   "wall": 9.433,
-   "rss_mib": 18.5,
+   "wall": 9.771,
+   "rss_mib": 18.6,
    "out_bytes": 1559726080,
-   "mb_s": 165.3,
+   "mb_s": 159.6,
    "sha256": "97ddd04931d508979a21a044d74eb1978c744c72b7cdb817e98825611277ddb7",
    "identical": true,
    "rc": 0
@@ -134,10 +134,10 @@
   {
    "corpus": "linux.tar.xz",
    "tool": "unpack xz -T1 -d",
-   "wall": 14.414,
-   "rss_mib": 18.5,
+   "wall": 14.358,
+   "rss_mib": 18.6,
    "out_bytes": 1559726080,
-   "mb_s": 108.2,
+   "mb_s": 108.6,
    "sha256": "97ddd04931d508979a21a044d74eb1978c744c72b7cdb817e98825611277ddb7",
    "identical": true,
    "rc": 0
@@ -145,10 +145,10 @@
   {
    "corpus": "linux.tar.xz",
    "tool": "xz -T4 -d",
-   "wall": 2.67,
-   "rss_mib": 246.9,
+   "wall": 2.721,
+   "rss_mib": 248.7,
    "out_bytes": 1559726080,
-   "mb_s": 584.2,
+   "mb_s": 573.2,
    "sha256": "97ddd04931d508979a21a044d74eb1978c744c72b7cdb817e98825611277ddb7",
    "identical": true,
    "rc": 0
@@ -156,10 +156,10 @@
   {
    "corpus": "linux.tar.xz",
    "tool": "7zz -mmt4",
-   "wall": 2.852,
-   "rss_mib": 118.1,
+   "wall": 2.974,
+   "rss_mib": 118.3,
    "out_bytes": 1559726080,
-   "mb_s": 546.9,
+   "mb_s": 524.4,
    "sha256": "97ddd04931d508979a21a044d74eb1978c744c72b7cdb817e98825611277ddb7",
    "identical": true,
    "rc": 0
@@ -167,10 +167,10 @@
   {
    "corpus": "linux.tar.xz",
    "tool": "unpack xz -T4 -d",
-   "wall": 4.036,
-   "rss_mib": 206.1,
+   "wall": 4.482,
+   "rss_mib": 205.0,
    "out_bytes": 1559726080,
-   "mb_s": 386.4,
+   "mb_s": 348.0,
    "sha256": "97ddd04931d508979a21a044d74eb1978c744c72b7cdb817e98825611277ddb7",
    "identical": true,
    "rc": 0
@@ -180,38 +180,88 @@
   {
    "task": "extract linux-6.12.123",
    "tool": "unpack -j 4 (decode threads 4)",
-   "wall": 12.363,
-   "rss_mib": 237.6,
+   "wall": 12.575,
+   "rss_mib": 228.6,
    "rc": 0
   },
   {
    "task": "extract linux-6.12.123",
    "tool": "unpack -j 1",
-   "wall": 18.036,
-   "rss_mib": 34.3,
+   "wall": 19.828,
+   "rss_mib": 33.5,
    "rc": 0
   },
   {
    "task": "extract linux-6.12.123",
    "tool": "GNU tar -xJf, xz -T4",
-   "wall": 16.074,
-   "rss_mib": 237.2,
+   "wall": 15.596,
+   "rss_mib": 238.1,
    "rc": 0
   },
   {
    "task": "extract linux-6.12.123",
    "tool": "GNU tar -xJf, xz -T1",
-   "wall": 21.367,
-   "rss_mib": 18.5,
+   "wall": 20.448,
+   "rss_mib": 18.6,
    "rc": 0
   },
   {
    "task": "extract linux-6.12.123",
    "tool": "unpack check (decode + policy, no writes), -j 4",
-   "wall": 4.231,
-   "rss_mib": 241.7,
+   "wall": 4.172,
+   "rss_mib": 244.3,
    "rc": 0
   }
  ],
- "extract_same_tree_as_gnu_tar": true
+ "extract_same_tree_as_gnu_tar": true,
+ "compress": [
+  {
+   "task": "compress silesia 40 MB",
+   "tool": "xz -0",
+   "wall": 4.34,
+   "size": 14051832,
+   "ratio": 2.847,
+   "decodes_to_input": true
+  },
+  {
+   "task": "compress silesia 40 MB",
+   "tool": "unpack xz -0",
+   "wall": 3.72,
+   "size": 14184876,
+   "ratio": 2.82,
+   "decodes_to_input": true
+  },
+  {
+   "task": "compress silesia 40 MB",
+   "tool": "xz -3",
+   "wall": 22.63,
+   "size": 12805820,
+   "ratio": 3.124,
+   "decodes_to_input": true
+  },
+  {
+   "task": "compress silesia 40 MB",
+   "tool": "unpack xz -3",
+   "wall": 15.38,
+   "size": 13339192,
+   "ratio": 2.999,
+   "decodes_to_input": true
+  },
+  {
+   "task": "compress silesia 40 MB",
+   "tool": "xz -6",
+   "wall": 37.72,
+   "size": 11560680,
+   "ratio": 3.46,
+   "decodes_to_input": true
+  },
+  {
+   "task": "compress silesia 40 MB",
+   "tool": "unpack xz -6",
+   "wall": 31.21,
+   "size": 12974380,
+   "ratio": 3.083,
+   "decodes_to_input": true
+  }
+ ]
 }

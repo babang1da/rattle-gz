@@ -89,7 +89,7 @@ for f in empty one abc r70 mix seqs3; do
     done
   done
 done
-"$U" xz -T3 --block-size=500KiB -c bins > e.xz && xz -t e.xz && xz -dc e.xz | cmp -s - bins && [ "$(xz -l --robot e.xz | grep -c '^block')" -gt 3 ] && ok || bad "compress -T3 --block-size makes several blocks"
+"$U" xz -T3 --block-size=500KiB -c bins > e.xz && xz -t e.xz && xz -dc e.xz | cmp -s - bins && [ "$(xz -l e.xz | awk 'NR==2{print $2}')" -gt 3 ] && ok || bad "compress -T3 --block-size makes several blocks"
 cp seqs3 z1; "$U" xz z1 && [ ! -e z1 ] && [ -e z1.xz ] && "$U" xz -d z1.xz && cmp -s z1 seqs3 && ok || bad "xz FILE replaces it with FILE.xz; xz -d brings it back"
 s0=$("$U" xz -0 -c seqs3 | wc -c); s6=$("$U" xz -6 -c seqs3 | wc -c); [ "$s6" -le "$s0" ] && ok || bad "preset 6 is not larger than preset 0 on text"
 

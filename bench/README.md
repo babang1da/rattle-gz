@@ -41,3 +41,24 @@ first line and add the `(totals)` line of `-l`; decompressing Silesia took the s
 | `rattle-src.tar` | `library/`, `logic/`, `examples/` of anthropics/rattle at commit 3237c1496 (source code) | 58,798,080 |
 | `github-events.json` | `json-iterator/test-data` `large-file.json` (GitHub event JSON) | 26,141,343 |
 | `nginx.log` | `elastic/examples` `nginx_logs` (access log) | 6,991,577 |
+
+# The `unpack` benchmarks (xz decoding, extraction, hostile archives)
+
+```sh
+bench/fetch-xz-corpora.sh /tmp/xz-data       # Linux 6.12.123 tarball, Silesia (xz -6 made here), 7-Zip 25.01 static binary, the official xz test files; SHA-256 pinned
+scripts/build-unpack.sh                      # bin/unpack, with the proofs checked
+bench/xz_bench.py /tmp/xz-data bin/unpack --runs 5 --out bench/xz-results.json   # about 25 minutes; compression rows are one run
+bench/xz_report.py                           # bench/XZ-RESULTS.md, the tables that the README quotes
+tests/unpack.sh                              # round trips, the 80 official files, the hostile archives, fuzzing
+python3 tests/make_evil.py /tmp/evil && python3 tests/unpack_evil.py bin/unpack /tmp/evil /tmp/evil-work --table docs/evil-table.md --tar
+bench/make_unpack_hero.py bin/unpack /tmp/evil   # docs/img/unpack-hero.png and unpack-social.png (needs chromium)
+```
+
+- **Threads.** xz 5.8 decodes with all cores by default, so the table gives both `-T1` and `-T4` rows for each tool (`xz -T1/-T4`, `7zz -mmt1/-mmt4`, `unpack xz -T1/-T4`).
+  A file written by one thread has a single block and cannot be decoded in parallel by anything.
+- **What is timed.** Wall-clock around the child, output to `/dev/null`, peak RSS from `wait4`; best of `--runs`. Every tool's output is hashed outside the timing and compared.
+- **The machine is shared.** The harness records the load average at the start. Other jobs ran on the same 8 CPUs during the measurement, so
+  absolute times are pessimistic and noisy; ratios between tools run back to back are more reliable than any single number. Re-run on a quiet machine before quoting.
+- **Extraction** unpacks the kernel tarball into a fresh directory with `unpack` and with GNU tar (which runs `xz` as a child process; `XZ_DEFAULTS=--threads=N` sets its threads) and compares the trees with `diff -r`.
+  `bsdtar` was not available on the test machine (no C compiler to build libarchive, no root to install it), so it is not in the table.
+- **The official xz test files** are fetched by `fetch-xz-corpora.sh` or by `tests/unpack.sh` as data; nothing from them is ever executed.

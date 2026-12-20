@@ -273,7 +273,8 @@ pub fn main_unpack(args: Vec<String>) -> i32 {
         if let Some(m) = &err_msg { eprintln!("unpack: {}: {}", archive, m); }
         if !quiet {
             let verb = if check { "would extract" } else { "extracted" };
-            eprintln!("unpack: {}: {} {} of {} entries ({}), refused {}, neutralised {} [{:.2}s]", archive, verb, r.extracted, r.entries, mib(r.bytes), r.refused, r.neutralised, secs);
+            let stopped = if status == "aborted" { "STOPPED EARLY, " } else { "" };
+            eprintln!("unpack: {}: {}{} {} of {} entries ({} written), refused {}, neutralised {} [{:.2}s]", archive, stopped, verb, r.extracted, r.entries, mib(r.bytes), r.refused, r.neutralised, secs);
         }
     }
     match status { "ok" => 0, "refused" => 3, _ => 1 }

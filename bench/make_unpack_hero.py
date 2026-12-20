@@ -17,7 +17,8 @@ bars = "".join(f'<div class="row"><span class="n">{n}</span><span class="b" styl
 
 def run(args):
     box = tempfile.mkdtemp()
-    p = subprocess.run([unpack] + args + ["-C", box + "/out"], capture_output=True, text=True, cwd=box)
+    shutil.copy(args[0], box)   # run on a relative name, so the paths in the output are short
+    p = subprocess.run([unpack, os.path.basename(args[0]), "-C", "out"], capture_output=True, text=True, cwd=box)
     shutil.rmtree(box, ignore_errors=True)
     return (p.stderr or "") + (p.stdout or "")
 def clean(t, keep=3):
@@ -45,7 +46,7 @@ pre{{background:#171b30;border-radius:12px;padding:16px 22px;font-size:17px;line
 <pre>{demo}</pre>
 <div class="card"><div class="t">xz decompression, Silesia (212 MB), one thread, output MB/s, higher is better (outputs are byte-identical)</div>{bars}</div>
 <div class="card"><div class="t">{n_cases} hostile and odd archives built from scratch (tests/make_evil.py): every one refused, neutralised or extracted as expected; nothing written outside the target</div></div>
-<div class="foot">{html.escape(res["machine"]["xz"])}; 7-Zip {html.escape(str(res["machine"]["7zz"]))[:40]}; load average at start {res["loadavg_at_start"][0]:.1f} on a shared machine; reproduce with bench/. Proved: memory safety, not the xz format itself (docs/PROOF-UNPACK.md)</div>
+<div class="foot">{html.escape(res["machine"]["xz"])}; 7-Zip 25.01; load average at start {res["loadavg_at_start"][0]:.1f} on a shared machine; reproduce with bench/. Proved: memory safety, not the xz format itself (docs/PROOF-UNPACK.md)</div>
 </div>"""
 tmp = tempfile.mkdtemp(); hp = os.path.join(tmp, "hero.html"); open(hp, "w").write(page)
 open(os.path.join(img, "unpack-hero.html"), "w").write(page)

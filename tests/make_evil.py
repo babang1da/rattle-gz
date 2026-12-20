@@ -14,7 +14,8 @@ cases = []
 def case(name, title, attack, reasons, rc, opts=(), note=""):
     cases.append(dict(file=name, title=title, attack=attack, reasons=list(reasons), rc=rc, opts=list(opts), note=note))
 
-def tinfo(name, typ=tarfile.REGTYPE, data=b"", linkname="", mode=0o644, size=None):
+def tinfo(name, typ=tarfile.REGTYPE, data=b"", linkname="", mode=None, size=None):
+    if mode is None: mode = 0o755 if typ == tarfile.DIRTYPE else 0o644
     ti = tarfile.TarInfo(name)
     ti.type = typ
     ti.mode = mode

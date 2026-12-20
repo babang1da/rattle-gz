@@ -39,3 +39,15 @@ Anthropic's `NOTICE` (kept whole in `vendor/rattle-zlib/NOTICE`, and the authori
   them on your machine; none of them is part of gz.
 - Corpora are downloaded from their official sources by `bench/fetch-corpora.sh` and are not redistributed: Silesia (Sebastian Deorowicz),
   enwik8 (Matt Mahoney), GitHub event JSON (json-iterator/test-data), an nginx log (elastic/examples), and the Rattle source tree.
+
+## unpack (xz, tar, zip): code that is ours, and what it follows
+
+`unpack` (`src/unpack_main.rs`, `src/xz/`, `src/inflate/`, `src/tar/`, `src/zip/`, `src/unpack/`, `src/cli_xz.rs`) is MIT-licensed like the rest of our code. It contains no copied source.
+It follows public format descriptions and public-domain designs: the `.xz` file format specification (Lasse Collin, public domain), the LZMA SDK's description of the
+LZMA/LZMA2 range coder and probability model (Igor Pavlov, public domain), the branch converters of XZ Utils (public domain, 0BSD for newer files), RFC 1951 and RFC 1952, the tar formats of
+POSIX.1-2001 and GNU tar, and the PKWARE zip APPNOTE. `unpack` does not use the verified zlib example: its DEFLATE decoder (`src/inflate/`) is its own.
+
+Used for testing and benchmarks, not distributed (downloaded by `bench/fetch-xz-corpora.sh` and `tests/unpack.sh`, never executed as code):
+- The test files of [tukaani-project/xz](https://github.com/tukaani-project/xz) (`tests/files`, public domain): data for `tests/xz_official.sh`.
+- XZ Utils / liblzma 5.8.1 (public domain and 0BSD), GNU tar (GPL-3.0) and 7-Zip 25.01 (LGPL, a static binary used only as a reference decoder): reference tools on the machine that runs the benchmark.
+- The Linux kernel 6.12 source tarball from kernel.org (GPL-2.0, not redistributed) and the Silesia corpus (Sebastian Deorowicz): benchmark inputs.
