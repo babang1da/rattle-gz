@@ -234,7 +234,7 @@ pub fn main_unpack(args: Vec<String>) -> i32 {
                     let mut zo = crate::zstd::Opts::new();
                     zo.max_window = mem / 3 * 2;
                     zo.max_out = max_out;
-                    crate::zstd::decode(&mut inp, &mut pipe, &zo).map(|_| ())
+                    crate::zstd::decode(&mut crate::cli_zstd::XzSrc(&mut inp), &mut crate::cli_zstd::XzOut(&mut pipe), &zo).map(|_| ()).map_err(crate::cli_zstd::to_xz)
                 }
                 _ => Err(XzError::Format),
             };

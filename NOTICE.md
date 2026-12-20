@@ -51,3 +51,16 @@ Used for testing and benchmarks, not distributed (downloaded by `bench/fetch-xz-
 - The test files of [tukaani-project/xz](https://github.com/tukaani-project/xz) (`tests/files`, public domain): data for `tests/xz_official.sh`.
 - XZ Utils / liblzma 5.8.1 (public domain and 0BSD), GNU tar (GPL-3.0) and 7-Zip 25.01 (LGPL, a static binary used only as a reference decoder): reference tools on the machine that runs the benchmark.
 - The Linux kernel 6.12 source tarball from kernel.org (GPL-2.0, not redistributed) and the Silesia corpus (Sebastian Deorowicz): benchmark inputs.
+## Zstandard decoder (`src/zstd/`, `src/cli_zstd.rs`)
+
+Written for this project from [RFC 8878](https://www.rfc-editor.org/rfc/rfc8878) (Collet and Kucherawy, IETF), and MIT-licensed like the rest of our files.
+It is **not** a port of any other implementation: no source of libzstd, ruzstd or any other decoder was copied or translated. What is taken from the RFC is data:
+the predefined FSE distributions and the literal-length and match-length code tables (RFC 8878, sections 3.1.1.3.2.2 and 3.1.1.3.2.1.1 and appendix A).
+The format was designed by Yann Collet and the Zstandard team at Meta; ruzstd by Moritz Borcherding (KillingSpark/zstd-rs, MIT) is the pure-Rust decoder we looked at
+before choosing to write our own against the RFC.
+
+Used for testing and benchmarking only, never linked or shipped:
+
+- libzstd (BSD-3-Clause option of its BSD/GPLv2 license, Copyright Meta Platforms, Inc.) as the reference decoder and as the compressor that makes test inputs: through the
+  `zstandard` Python package (BSD-3-Clause, Gregory Szorc) and the Debian `zstd` 1.5.7 package that `bench/fetch-zstd-ref.sh` downloads and checks.
+- The data files of `tests/` in [facebook/zstd](https://github.com/facebook/zstd) (BSD-3-Clause): `tests/fetch-zstd-tests.sh` downloads them at a pinned commit; they are not redistributed here.

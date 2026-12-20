@@ -1,8 +1,47 @@
 // The zstd-compatible command line: zstd -d / unzstd / zstdcat, with -c -k -f -t -l -D --long --memory and friends.
-use crate::cli_xz::{fmt_int, nice, open_input, parse_size, NullSink, WriteSink};
-use crate::xz::{Input, XzError};
-use crate::zstd::{self, Opts, Report};
+use crate::cli_xz::{fmt_int, nice, parse_size};
+use crate::zstd::{self, Opts, Reader, Report, Sink, Source, ZError};
 use std::io::{IsTerminal, Write};
+
+/// Glue for `unpack`'s extractor, which reads through the xz module's input type and writes to its sink type.
+pub struct XzSrc<'a>(pub &'a mut crate::xz::Input);
+impl<'a> Source for XzSrc<'a> {
+    fn fill(&mut self, want: usize) -> usize { self.0.fill(want) }
+    fn data(&self) -> &[u8] { self.0.data() }
+    fn consume(&mut self, n: usize) { self.0.consume(n) }
+    fn offset(&self) -> u64 { self.0.offset() }
+}
+pub struct XzOut<'a>(pub &'a mut dyn crate::xz::Sink);
+impl<'a> Sink for XzOut<'a> {
+    fn write(&mut self, d: &[u8]) -> Result<(), ZError> { self.0.write(d).map_err(|_| ZError::Sink) }
+    fn finish(&mut self) -> Result<(), ZError> { self.0.finish().map_err(|_| ZError::Sink) }
+}
+pub fn to_xz(e: ZError) -> crate::xz::XzError {
+    use crate::xz::XzError;
+    match e {
+        ZError::Format => XzError::Format,
+        ZError::Corrupt(w) => XzError::Corrupt(w),
+        ZError::Truncated => XzError::Truncated,
+        ZError::Memory(n) => XzError::Memory(n),
+        ZError::OutputLimit => XzError::OutputLimit,
+        ZError::Sink => XzError::Sink,
+    }
+}
+
+struct WriteSink<'a> { w: &'a mut dyn Write }
+impl<'a> Sink for WriteSink<'a> {
+    fn write(&mut self, d: &[u8]) -> Result<(), ZError> { self.w.write_all(d).map_err(|_| ZError::Sink) }
+}
+struct NullSink;
+impl Sink for NullSink { fn write(&mut self, _d: &[u8]) -> Result<(), ZError> { Ok(()) } }
+
+fn open_input(path: &str) -> Result<Reader, String> {
+    if path == "-" { return Ok(Reader::new(Box::new(std::io::stdin()))); }
+    match std::fs::File::open(path) {
+        Ok(f) => Ok(Reader::new(Box::new(f))),
+        Err(e) => Err(format!("{}", e)),
+    }
+}
 
 const HELP: &str = "unpack zstd: zstd-compatible decompressor (compression is not implemented)
 usage: zstd -d [OPTION]... [FILE]...    (also: unzstd, zstdcat)
@@ -45,14 +84,7 @@ fn target_name(path: &str) -> Option<String> {
     None
 }
 
-pub fn message(e: &XzError) -> String {
-    match e {
-        XzError::Format => "unsupported format: not a Zstandard frame".to_string(),
-        XzError::Truncated => "unexpected end of file".to_string(),
-        XzError::Memory(n) => format!("Frame requires too much memory for decoding (window of {} MiB); raise the limit with --long=NN or --memory=SIZE", (n + (1 << 20) - 1) >> 20),
-        _ => e.message(),
-    }
-}
+pub fn message(e: &ZError) -> String { e.message() }
 
 fn list_files(cfg: &Cfg) -> i32 {
     println!("Frames  Skips  Compressed  Uncompressed  Ratio  Check  Filename");
@@ -116,7 +148,7 @@ fn process(cfg: &Cfg, path: &str, status: &mut i32) {
         }
     }
     let mut inp = match open_input(path) { Ok(i) => i, Err(e) => { eprintln!("zstd: {}: {}", label, e); *status = 1; return; } };
-    let res: Result<Report, XzError>;
+    let res: Result<Report, ZError>;
     if cfg.test {
         res = zstd::decode(&mut inp, &mut NullSink, &cfg.opts);
     } else if let Some(o) = &out_path {

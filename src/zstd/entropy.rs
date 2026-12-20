@@ -1,11 +1,11 @@
 // The entropy coders of Zstandard (RFC 8878): the backward bit reader, FSE tables and Huffman tables.
 // Every buffer handed to a function here is padded: it extends at least 8 bytes past the `end` it is given, so that
 // an 8-byte load at any position inside the stream stays inside the buffer.
-use crate::xz::XzError;
+use super::io::ZError;
 
-pub type E = XzError;
+pub type E = ZError;
 
-fn bad<T>(why: &'static str) -> Result<T, E> { Err(XzError::Corrupt(why)) }
+fn bad<T>(why: &'static str) -> Result<T, E> { Err(ZError::Corrupt(why)) }
 
 #[inline(always)]
 pub fn load64(d: &[u8], i: usize) -> u64 {
@@ -59,7 +59,7 @@ pub struct Ent { pub next: u16, pub nb: u8, pub sym: u8 }
 
 /// Reads an FSE table description (normalized counts) from `d[..end]`. Returns (accuracy log, symbols, bytes used).
 pub fn read_norm(d: &[u8], end: usize, max_sym: usize, max_al: u32, norm: &mut [i16; 256]) -> Result<(u32, usize, usize), E> {
-    if end == 0 { return Err(XzError::Truncated); }
+    if end == 0 { return Err(ZError::Truncated); }
     if d.len() < end + 8 { return bad("internal: unpadded buffer"); }
     let al = ((d[0] & 15) as u32) + 5;
     if al > max_al { return bad("FSE accuracy log too large"); }
@@ -71,7 +71,7 @@ pub fn read_norm(d: &[u8], end: usize, max_sym: usize, max_al: u32, norm: &mut [
     for k in 0..256 { norm[k] = 0; }
     while remaining > 1 {
         if sym > max_sym { return bad("FSE table has too many symbols"); }
-        if (bp >> 3) > end { return Err(XzError::Truncated); }
+        if (bp >> 3) > end { return Err(ZError::Truncated); }
         let v = ((load64(d, bp >> 3) >> (bp & 7)) & ((1u64 << nbbits) - 1)) as i32;
         let max = (2 * threshold - 1) - remaining;
         let count: i32;
@@ -89,7 +89,7 @@ pub fn read_norm(d: &[u8], end: usize, max_sym: usize, max_al: u32, norm: &mut [
         sym += 1;
         if count == 0 {
             loop {
-                if (bp >> 3) > end { return Err(XzError::Truncated); }
+                if (bp >> 3) > end { return Err(ZError::Truncated); }
                 let r = ((load64(d, bp >> 3) >> (bp & 7)) & 3) as usize;
                 bp += 2;
                 sym += r;
@@ -101,7 +101,7 @@ pub fn read_norm(d: &[u8], end: usize, max_sym: usize, max_al: u32, norm: &mut [
     }
     if remaining != 1 { return bad("FSE counts do not add up"); }
     let used = (bp + 7) >> 3;
-    if used > end { return Err(XzError::Truncated); }
+    if used > end { return Err(ZError::Truncated); }
     Ok((al, sym, used))
 }
 
@@ -162,7 +162,7 @@ impl Huf {
 
 /// Reads a Huffman tree description from `d[..end]` and builds the decoding table. Returns the bytes used.
 pub fn read_huf(d: &[u8], end: usize, huf: &mut Huf) -> Result<usize, E> {
-    if end < 1 { return Err(XzError::Truncated); }
+    if end < 1 { return Err(ZError::Truncated); }
     if d.len() < end + 8 { return bad("internal: unpadded buffer"); }
     let hb = d[0] as usize;
     let mut w = [0u8; 256];
@@ -171,7 +171,7 @@ pub fn read_huf(d: &[u8], end: usize, huf: &mut Huf) -> Result<usize, E> {
     if hb >= 128 {
         nw = hb - 127;
         let nbytes = (nw + 1) / 2;
-        if 1 + nbytes > end { return Err(XzError::Truncated); }
+        if 1 + nbytes > end { return Err(ZError::Truncated); }
         for i in 0..nw {
             let b = d[1 + i / 2];
             w[i] = if i & 1 == 0 { b >> 4 } else { b & 15 };
@@ -179,7 +179,7 @@ pub fn read_huf(d: &[u8], end: usize, huf: &mut Huf) -> Result<usize, E> {
         used = 1 + nbytes;
     } else {
         if hb == 0 { return bad("empty Huffman weights"); }
-        if 1 + hb > end { return Err(XzError::Truncated); }
+        if 1 + hb > end { return Err(ZError::Truncated); }
         let ds = &d[1..];
         let mut norm = [0i16; 256];
         let (al, nsym, hused) = read_norm(ds, hb, 11, 6, &mut norm)?;
@@ -188,7 +188,7 @@ pub fn read_huf(d: &[u8], end: usize, huf: &mut Huf) -> Result<usize, E> {
         let mut rev = Rev::new(ds, hused, hb)?;
         let mut s1 = rev.read(al) as usize;
         let mut s2 = rev.read(al) as usize;
-        if rev.over { return Err(XzError::Truncated); }
+        if rev.over { return Err(ZError::Truncated); }
         let mut n = 0usize;
         loop {
             if n > 253 { return bad("too many Huffman weights"); }

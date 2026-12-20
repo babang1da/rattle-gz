@@ -2,16 +2,17 @@
 // (predefined, RLE, compressed, repeat), repeat offsets, checksums, skippable frames, dictionaries.
 // Written from the RFC. Untrusted input is expected: the window size, the total output and every length are checked.
 pub mod entropy;
+pub mod io;
 pub mod xxh;
 
-use crate::xz::{Input, Sink, XzError};
+pub use io::{Reader, Sink, Source, ZError};
 use entropy::{build_fse, load64, read_huf, read_norm, huf_stream, huf_streams4, Ent, Huf, Rev, E};
 
 pub const BLOCK_MAX: usize = 1 << 17;
 const SLACK: usize = 64;
 pub const DEFAULT_MAX_WINDOW: u64 = 1 << 27;
 
-fn bad<T>(why: &'static str) -> Result<T, E> { Err(XzError::Corrupt(why)) }
+fn bad<T>(why: &'static str) -> Result<T, E> { Err(ZError::Corrupt(why)) }
 
 #[derive(Clone, Copy)]
 pub struct SeqEnt { pub next: u16, pub nb: u8, pub extra: u8, pub base: u32 }
@@ -132,7 +133,7 @@ pub fn parse_dict(raw: &[u8]) -> Result<Dict, E> {
         make_table(kind, &norm, nsym, al, &mut tmp, tab)?;
         p += used;
     }
-    if p + 12 > end { return Err(XzError::Truncated); }
+    if p + 12 > end { return Err(ZError::Truncated); }
     let content = raw[p + 12..].to_vec();
     for k in 0..3 {
         let r = u32::from_le_bytes([raw[p + 4 * k], raw[p + 4 * k + 1], raw[p + 4 * k + 2], raw[p + 4 * k + 3]]);
@@ -162,14 +163,14 @@ fn copy_overlap(buf: &mut [u8], src: usize, dst: usize, off: usize, ml: usize) {
 struct Hdr { window: u64, fcs: Option<u64>, checksum: bool, dict_id: u32, size: usize }
 
 fn parse_header(d: &[u8]) -> Result<Hdr, E> {
-    if d.len() < 5 { return Err(XzError::Truncated); }
+    if d.len() < 5 { return Err(ZError::Truncated); }
     let fhd = d[4];
     if fhd & 8 != 0 { return bad("reserved frame header bit set"); }
     let single = fhd & 0x20 != 0;
     let dsz = match fhd & 3 { 0 => 0usize, 1 => 1, 2 => 2, _ => 4 };
     let fsz = match fhd >> 6 { 0 => if single { 1usize } else { 0 }, 1 => 2, 2 => 4, _ => 8 };
     let size = 5 + (if single { 0 } else { 1 }) + dsz + fsz;
-    if d.len() < size { return Err(XzError::Truncated); }
+    if d.len() < size { return Err(ZError::Truncated); }
     let mut p = 5usize;
     let mut wd = 0u8;
     if !single { wd = d[p]; p += 1; }
@@ -255,7 +256,7 @@ impl<'o> Dec<'o> {
     }
 
     fn start_frame(&mut self, h: &Hdr) -> Result<(), E> {
-        if h.window > self.o.max_window { return Err(XzError::Memory(h.window)); }
+        if h.window > self.o.max_window { return Err(ZError::Memory(h.window)); }
         self.win = h.window as usize;
         self.blockmax = if self.win < BLOCK_MAX { self.win } else { BLOCK_MAX };
         self.check = h.checksum;
@@ -572,11 +573,11 @@ impl<'o> Dec<'o> {
 
     // ------------------------------------------------------------ frames
 
-    fn frame(&mut self, inp: &mut Input, sink: &mut dyn Sink, h: &Hdr, out_total: &mut u64) -> Result<u64, E> {
+    fn frame<I: Source>(&mut self, inp: &mut I, sink: &mut dyn Sink, h: &Hdr, out_total: &mut u64) -> Result<u64, E> {
         self.start_frame(h)?;
         let mut frame_out = 0u64;
         loop {
-            if inp.fill(3) < 3 { return Err(XzError::Truncated); }
+            if inp.fill(3) < 3 { return Err(ZError::Truncated); }
             let (last, typ, size) = {
                 let d = inp.data();
                 let v = d[0] as usize | ((d[1] as usize) << 8) | ((d[2] as usize) << 16);
@@ -588,7 +589,7 @@ impl<'o> Dec<'o> {
             let mut before = self.len;
             match typ {
                 0 => {
-                    if inp.fill(size) < size { return Err(XzError::Truncated); }
+                    if inp.fill(size) < size { return Err(ZError::Truncated); }
                     self.ensure(sink, size)?;
                     before = self.len;
                     let n = self.len;
@@ -597,7 +598,7 @@ impl<'o> Dec<'o> {
                     inp.consume(size);
                 }
                 1 => {
-                    if inp.fill(1) < 1 { return Err(XzError::Truncated); }
+                    if inp.fill(1) < 1 { return Err(ZError::Truncated); }
                     self.ensure(sink, size)?;
                     before = self.len;
                     let b = inp.data()[0];
@@ -607,7 +608,7 @@ impl<'o> Dec<'o> {
                     inp.consume(1);
                 }
                 _ => {
-                    if inp.fill(size) < size { return Err(XzError::Truncated); }
+                    if inp.fill(size) < size { return Err(ZError::Truncated); }
                     self.blk.clear();
                     self.blk.extend_from_slice(&inp.data()[..size]);
                     self.blk.extend_from_slice(&[0u8; 8]);
@@ -619,14 +620,14 @@ impl<'o> Dec<'o> {
             }
             let produced = (self.len - before) as u64;
             frame_out += produced;
-            if self.o.max_out != 0 && out_total.saturating_add(frame_out) > self.o.max_out { return Err(XzError::OutputLimit); }
+            if self.o.max_out != 0 && out_total.saturating_add(frame_out) > self.o.max_out { return Err(ZError::OutputLimit); }
             if let Some(f) = h.fcs { if frame_out > f { return bad("frame is larger than its declared content size"); } }
             if last { break; }
         }
         self.flush(sink)?;
         if let Some(f) = h.fcs { if frame_out != f { return bad("frame is smaller than its declared content size"); } }
         if h.checksum {
-            if inp.fill(4) < 4 { return Err(XzError::Truncated); }
+            if inp.fill(4) < 4 { return Err(ZError::Truncated); }
             let want = { let d = inp.data(); u32::from_le_bytes([d[0], d[1], d[2], d[3]]) };
             inp.consume(4);
             if want != self.hash.digest() as u32 { return bad("content checksum mismatch"); }
@@ -637,11 +638,11 @@ impl<'o> Dec<'o> {
 }
 
 /// Skips `n` bytes of the input.
-fn skip(inp: &mut Input, mut n: u64) -> Result<(), E> {
+fn skip<I: Source>(inp: &mut I, mut n: u64) -> Result<(), E> {
     while n > 0 {
         let want = if n > (1 << 16) { 1usize << 16 } else { n as usize };
         let got = inp.fill(want);
-        if got == 0 { return Err(XzError::Truncated); }
+        if got == 0 { return Err(ZError::Truncated); }
         let k = if got < want { got } else { want };
         inp.consume(k);
         n -= k as u64;
@@ -650,35 +651,35 @@ fn skip(inp: &mut Input, mut n: u64) -> Result<(), E> {
 }
 
 /// Decodes every frame of the input (zstd frames and skippable frames, one after the other) to the sink.
-pub fn decode(inp: &mut Input, sink: &mut dyn Sink, o: &Opts) -> Result<Report, E> {
+pub fn decode<I: Source>(inp: &mut I, sink: &mut dyn Sink, o: &Opts) -> Result<Report, E> {
     let mut rep = Report { frames: Vec::new(), out_bytes: 0 };
     let mut dec = Dec::new(o);
     loop {
         let n = inp.fill(8);
         if n == 0 {
-            if rep.frames.is_empty() { return Err(XzError::Truncated); }
+            if rep.frames.is_empty() { return Err(ZError::Truncated); }
             break;
         }
-        if n < 4 { return Err(XzError::Truncated); }
+        if n < 4 { return Err(ZError::Truncated); }
         let start = inp.offset();
         let magic = { let d = inp.data(); u32::from_le_bytes([d[0], d[1], d[2], d[3]]) };
         if magic & 0xFFFFFFF0 == 0x184D2A50 {
-            if n < 8 { return Err(XzError::Truncated); }
+            if n < 8 { return Err(ZError::Truncated); }
             let sz = { let d = inp.data(); u32::from_le_bytes([d[4], d[5], d[6], d[7]]) } as u64;
             inp.consume(8);
             skip(inp, sz)?;
             rep.frames.push(FrameInfo { skippable: true, comp: inp.offset() - start, out: Some(0), window: 0, dict_id: 0, checksum: false });
             continue;
         }
-        if magic != 0xFD2FB528 { return Err(XzError::Format); }
+        if magic != 0xFD2FB528 { return Err(ZError::Format); }
         inp.fill(18);
         let h = parse_header(inp.data())?;
         inp.consume(h.size);
         let out = if o.scan_only {
-            if h.window > o.max_window { return Err(XzError::Memory(h.window)); }
+            if h.window > o.max_window { return Err(ZError::Memory(h.window)); }
             let bm = if h.window < BLOCK_MAX as u64 { h.window } else { BLOCK_MAX as u64 };
             loop {
-                if inp.fill(3) < 3 { return Err(XzError::Truncated); }
+                if inp.fill(3) < 3 { return Err(ZError::Truncated); }
                 let v = { let d = inp.data(); d[0] as u64 | ((d[1] as u64) << 8) | ((d[2] as u64) << 16) };
                 inp.consume(3);
                 let typ = (v >> 1) & 3;
