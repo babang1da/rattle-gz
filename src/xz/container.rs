@@ -2,7 +2,10 @@
 use super::check::{self, Check, Crc32Tab};
 use super::filters::{self, FilterSink, FilterSpec};
 use super::lzma::{self, Lzma2};
-use super::{Input, Opts, Report, Sink, StreamInfo, XzError};
+use super::{Input, Opts, Report, Sink, Src, StreamInfo, XzError};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc;
 
 const MAGIC: [u8; 6] = [0xfd, b'7', b'z', b'X', b'Z', 0x00];
 
@@ -270,22 +273,23 @@ pub fn decode_xz(inp: &mut Input, sink: &mut dyn Sink, opts: &Opts) -> Result<Re
 }
 
 /// Reads the structure of the streams of a whole file from the tail (footers and indexes), without decoding.
-pub fn list_streams(data: &[u8]) -> Result<Vec<StreamInfo>, XzError> {
+pub fn list_streams(src: &Src, len: u64) -> Result<Vec<StreamInfo>, XzError> {
     let crc = Crc32Tab::new();
-    let mut end = data.len();
+    let mut end = len;
     let mut out: Vec<StreamInfo> = Vec::new();
     let mut padding = 0u64;
     if end == 0 { return Err(XzError::Format); }
     while end > 0 {
-        while end >= 4 && data[end - 4..end] == [0, 0, 0, 0] { end -= 4; padding += 4; }
+        while end >= 4 && src.read_at(end - 4, 4)? == [0, 0, 0, 0] { end -= 4; padding += 4; }
         if end == 0 { return Err(XzError::Format); }
-        if end < 24 { return Err(if padding == 0 && data[..end] != MAGIC[..if end < 6 { end } else { 6 }] { XzError::Format } else { XzError::Truncated }); }
-        let f = &data[end - 12..end];
+        if end < 24 { return Err(XzError::Truncated); }
+        let f = src.read_at(end - 12, 12)?;
         if f[10] != b'Y' || f[11] != b'Z' { return Err(XzError::Format); }
         if crc.update(0, &f[4..10]) != u32::from_le_bytes([f[0], f[1], f[2], f[3]]) { return Err(XzError::Corrupt("stream footer CRC32")); }
-        let back = (u32::from_le_bytes([f[4], f[5], f[6], f[7]]) as usize + 1) * 4;
-        if back > end - 12 - 12 { return Err(XzError::Corrupt("backward size")); }
-        let idx = &data[end - 12 - back..end - 12];
+        let back = (u32::from_le_bytes([f[4], f[5], f[6], f[7]]) as u64 + 1) * 4;
+        if back > end - 24 || back > (1u64 << 31) { return Err(XzError::Corrupt("backward size")); }
+        let idx = src.read_at(end - 12 - back, back as usize)?;
+        let back = back as usize;
         if idx[0] != 0 { return Err(XzError::Corrupt("index")); }
         let want = u32::from_le_bytes([idx[back - 4], idx[back - 3], idx[back - 2], idx[back - 1]]);
         if crc.update(0, &idx[..back - 4]) != want { return Err(XzError::Corrupt("index CRC32")); }
@@ -302,14 +306,15 @@ pub fn list_streams(data: &[u8]) -> Result<Vec<StreamInfo>, XzError> {
             sum_padded = sum_padded.saturating_add((up.saturating_add(3)) & !3u64);
             unc = unc.saturating_add(un);
         }
-        let total = sum_padded + 12 + back as u64 + 12;
-        if total > end as u64 { return Err(XzError::Corrupt("index sizes exceed the file")); }
-        let start = end - total as usize;
-        let sh = &data[start..start + 12];
+        if body[pos..].iter().any(|b| *b != 0) || (back - 4 - pos) > 3 { return Err(XzError::Corrupt("index padding")); }
+        let total = sum_padded.saturating_add(12 + back as u64 + 12);
+        if total > end { return Err(XzError::Corrupt("index sizes exceed the file")); }
+        let start = end - total;
+        let sh = src.read_at(start, 12)?;
         if sh[..6] != MAGIC { return Err(XzError::Format); }
         if crc.update(0, &sh[6..8]) != u32::from_le_bytes([sh[8], sh[9], sh[10], sh[11]]) { return Err(XzError::Corrupt("stream header CRC32")); }
         if sh[6..8] != f[8..10] { return Err(XzError::Corrupt("stream footer flags differ from the header")); }
-        out.push(StreamInfo { check: sh[7] & 0xf, blocks: count, compressed: total, uncompressed: unc, padding, max_dict: 0, offset: start as u64, records: recs });
+        out.push(StreamInfo { check: sh[7] & 0xf, blocks: count, compressed: total, uncompressed: unc, padding, max_dict: 0, offset: start, records: recs });
         padding = 0;
         end = start;
     }
@@ -317,17 +322,16 @@ pub fn list_streams(data: &[u8]) -> Result<Vec<StreamInfo>, XzError> {
     Ok(out)
 }
 
+struct Job { off: u64, check: u8, unpadded: u64, uncompressed: u64 }
+
 struct VecSink { v: Vec<u8> }
 impl Sink for VecSink {
     fn write(&mut self, d: &[u8]) -> Result<(), XzError> { self.v.extend_from_slice(d); Ok(()) }
 }
 
-struct Job { off: usize, check: u8, unpadded: u64, uncompressed: u64 }
-
-fn run_job(data: &[u8], j: &Job, opts: &Opts, crc: &Crc32Tab) -> Result<Vec<u8>, XzError> {
-    let end = j.off + ((j.unpadded as usize + 3) & !3usize);
-    if end > data.len() { return Err(XzError::Truncated); }
-    let mut inp = Input::from_vec(data[j.off..end].to_vec());
+fn run_job(src: &Src, j: &Job, opts: &Opts, crc: &Crc32Tab) -> Result<Vec<u8>, XzError> {
+    let padded = ((j.unpadded + 3) & !3u64) as usize;
+    let mut inp = Input::from_vec(src.read_at(j.off, padded)?);
     if inp.fill(1) < 1 { return Err(XzError::Truncated); }
     let hs = (inp.data()[0] as usize + 1) * 4;
     if inp.fill(hs) < hs { return Err(XzError::Truncated); }
@@ -339,67 +343,66 @@ fn run_job(data: &[u8], j: &Job, opts: &Opts, crc: &Crc32Tab) -> Result<Vec<u8>,
     Ok(sink.v)
 }
 
-/// Like `decode_xz` for a whole file in memory, decoding the blocks of multi-block streams on `opts.threads` threads.
-/// Falls back to the sequential decoder (which also gives the exact error) when the structure cannot be read from the tail.
-pub fn decode_xz_parallel(data: Vec<u8>, sink: &mut dyn Sink, opts: &Opts) -> Result<Report, XzError> {
-    let streams = match list_streams(&data) { Ok(s) => s, Err(_) => return decode_xz(&mut Input::from_vec(data), sink, opts) };
-    let blocks: u64 = streams.iter().map(|s| s.blocks).sum();
-    if blocks < 2 || opts.threads < 2 || opts.single_stream { return decode_xz(&mut Input::from_vec(data), sink, opts); }
+/// Decodes the blocks of all streams on `opts.threads` threads, writing them to `sink` in order.
+/// `streams` comes from `list_streams`. Blocks are read from `src` one at a time, so the file is never held whole.
+pub fn decode_xz_parallel(src: Src, streams: Vec<StreamInfo>, sink: &mut dyn Sink, opts: &Opts) -> Result<Report, XzError> {
     let crc = Crc32Tab::new();
     let mut jobs: Vec<Job> = Vec::new();
     let mut rep = Report { streams: Vec::new(), warnings: Vec::new(), out_bytes: 0 };
     for s in streams.iter() {
-        if !check::check_supported(s.check) {
-            rep.warnings.push("Unsupported type of integrity check; not verifying file integrity".to_string());
-        }
-        let mut off = s.offset as usize + 12;
+        if !check::check_supported(s.check) { rep.warnings.push("Unsupported type of integrity check; not verifying file integrity".to_string()); }
+        let mut off = s.offset + 12;
         for r in s.records.iter() {
             jobs.push(Job { off, check: s.check, unpadded: r.0, uncompressed: r.1 });
-            off += (r.0 as usize + 3) & !3usize;
+            off += (r.0 + 3) & !3u64;
         }
     }
     let mut threads = opts.threads;
     if opts.mem_limit != 0 {
-        let per = 1u64 << 20;
-        let fit = (opts.mem_limit / per) as usize;
+        let fit = (opts.mem_limit / (1u64 << 20)) as usize;
         if fit < threads { threads = if fit < 1 { 1 } else { fit }; }
     }
-    let batch = threads * 2;
-    let mut next = 0usize;
-    while next < jobs.len() {
-        let end = if next + batch < jobs.len() { next + batch } else { jobs.len() };
-        let slice = &jobs[next..end];
-        let claim = std::sync::atomic::AtomicUsize::new(0);
-        let results: Vec<Result<Vec<u8>, XzError>> = std::thread::scope(|sc| {
-            let mut hs = Vec::new();
-            for _ in 0..threads {
-                let claim = &claim;
-                let dref = &data;
-                let crc = &crc;
-                hs.push(sc.spawn(move || {
-                    let mut mine: Vec<(usize, Result<Vec<u8>, XzError>)> = Vec::new();
-                    loop {
-                        let k = claim.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                        if k >= slice.len() { break; }
-                        mine.push((k, run_job(dref, &slice[k], opts, crc)));
+    let window = threads + 2;
+    let next = AtomicUsize::new(0);
+    let written = AtomicUsize::new(0);
+    let abort = AtomicBool::new(false);
+    let out_bytes = std::thread::scope(|sc| -> Result<u64, XzError> {
+        let (tx, rx) = mpsc::channel::<(usize, Result<Vec<u8>, XzError>)>();
+        for _ in 0..threads {
+            let tx = tx.clone();
+            let (jobs, src, crc, next, written, abort) = (&jobs, &src, &crc, &next, &written, &abort);
+            sc.spawn(move || {
+                loop {
+                    let k = next.fetch_add(1, Ordering::SeqCst);
+                    if k >= jobs.len() || abort.load(Ordering::SeqCst) { break; }
+                    while k >= written.load(Ordering::SeqCst) + window {
+                        if abort.load(Ordering::SeqCst) { return; }
+                        std::thread::sleep(std::time::Duration::from_millis(1));
                     }
-                    mine
-                }));
-            }
-            let mut all: Vec<(usize, Result<Vec<u8>, XzError>)> = Vec::new();
-            for h in hs { for x in h.join().unwrap() { all.push(x); } }
-            all.sort_by_key(|x| x.0);
-            all.into_iter().map(|x| x.1).collect()
-        });
-        for r in results {
-            let v = r?;
-            rep.out_bytes += v.len() as u64;
-            if opts.max_out != 0 && rep.out_bytes > opts.max_out { return Err(XzError::OutputLimit); }
-            sink.write(&v)?;
+                    let r = run_job(src, &jobs[k], opts, crc);
+                    if tx.send((k, r)).is_err() { break; }
+                }
+            });
         }
-        next = end;
-    }
+        drop(tx);
+        let mut pending: HashMap<usize, Result<Vec<u8>, XzError>> = HashMap::new();
+        let mut want = 0usize;
+        let mut total = 0u64;
+        for (k, r) in rx {
+            pending.insert(k, r);
+            while let Some(r) = pending.remove(&want) {
+                let v = match r { Ok(v) => v, Err(e) => { abort.store(true, Ordering::SeqCst); return Err(e); } };
+                total += v.len() as u64;
+                if opts.max_out != 0 && total > opts.max_out { abort.store(true, Ordering::SeqCst); return Err(XzError::OutputLimit); }
+                if let Err(e) = sink.write(&v) { abort.store(true, Ordering::SeqCst); return Err(e); }
+                want += 1;
+                written.store(want, Ordering::SeqCst);
+            }
+        }
+        Ok(total)
+    })?;
     sink.finish()?;
+    rep.out_bytes = out_bytes;
     rep.streams = streams;
     Ok(rep)
 }

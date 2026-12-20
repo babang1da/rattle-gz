@@ -1,7 +1,7 @@
 // The xz-compatible command line: xz -d / unxz / xzcat / lzcat, with -c -k -f -t -l -T -M and friends.
 use crate::xz::container;
 use crate::xz::lzma;
-use crate::xz::{Input, Opts, Report, Sink, XzError};
+use crate::xz::{Input, Opts, Report, Sink, Src, XzError};
 use std::io::{Read, Write};
 
 const HELP: &str = "unpack xz: xz-compatible decompressor (compression is not implemented yet)
@@ -12,7 +12,7 @@ usage: xz [OPTION]... [FILE]...    (also: unxz, xzcat, lzcat, unlzma)
   -f, --force          overwrite output files; read or write terminals
   -t, --test           check the integrity of compressed files
   -l, --list           list information about .xz files
-  -T, --threads=N      decode the blocks of multi-block files with N threads (0 = all cores)
+  -T, --threads=N      decode the blocks of multi-block files with N threads (default and 0: all cores, as xz 5.8)
   -M, --memlimit=N     fail if the decoder would need more than N bytes (suffixes KiB, MiB, GiB, K, M, G)
       --max-output=N   fail if the decompressed data would be more than N bytes (for untrusted input)
       --single-stream  decode only the first stream, ignore what follows
@@ -83,20 +83,20 @@ fn plausible_lzma_alone(h: &[u8]) -> bool {
 }
 
 /// Decodes one input (xz or lzma) into `sink`.
-pub fn decode_any(mut inp: Input, sink: &mut dyn Sink, format: u8, opts: &Opts) -> Result<Report, XzError> {
+pub fn decode_any(mut inp: Input, sink: &mut dyn Sink, format: u8, opts: &Opts, file: Option<&str>) -> Result<Report, XzError> {
+    // a file with several blocks: decode them on several threads, reading each block from the file when it is needed
+    if let (Some(path), true) = (file, opts.threads > 1 && format != 2) {
+        let src = Src::Path(path.to_string());
+        if let Ok(len) = std::fs::metadata(path).map(|m| m.len()) {
+            if let Ok(streams) = container::list_streams(&src, len) {
+                let blocks: u64 = streams.iter().map(|s| s.blocks).sum();
+                if blocks >= 2 && !opts.single_stream { return container::decode_xz_parallel(src, streams, sink, opts); }
+            }
+        }
+    }
     let n = inp.fill(13);
     let is_xz = n >= 6 && inp.data()[..6] == [0xfd, b'7', b'z', b'X', b'Z', 0x00];
     if format == 1 || (format == 0 && is_xz) {
-        if opts.threads > 1 && inp.is_file_backed() {
-            let mut all: Vec<u8> = Vec::new();
-            loop {
-                let k = inp.fill(1 << 20);
-                if k == 0 { break; }
-                all.extend_from_slice(inp.data());
-                inp.consume(k);
-            }
-            return container::decode_xz_parallel(all, sink, opts);
-        }
         return container::decode_xz(&mut inp, sink, opts);
     }
     if (format == 0 || format == 2) && n >= 13 && plausible_lzma_alone(inp.data()) {
@@ -163,8 +163,8 @@ fn list_files(cfg: &Cfg) -> i32 {
     let (mut ts, mut tb, mut tc, mut tu) = (0u64, 0u64, 0u64, 0u64);
     let mut shown = 0;
     for f in cfg.files.iter() {
-        let data = match std::fs::read(f) { Ok(d) => d, Err(e) => { eprintln!("xz: {}: {}", f, e); status = 1; continue; } };
-        match crate::xz::container::list_streams(&data) {
+        let len = match std::fs::metadata(f) { Ok(m) => m.len(), Err(e) => { eprintln!("xz: {}: {}", f, e); status = 1; continue; } };
+        match crate::xz::container::list_streams(&Src::Path(f.clone()), len) {
             Ok(v) => {
                 let (mut b, mut c, mut u) = (0u64, 0u64, 0u64);
                 let mut checks: Vec<u8> = Vec::new();
@@ -222,13 +222,13 @@ fn process(cfg: &Cfg, path: &str, status: &mut i32) {
     let res: Result<Report, XzError>;
     if cfg.test {
         let mut s = NullSink;
-        res = decode_any(inp, &mut s, cfg.format, &cfg.opts);
+        res = decode_any(inp, &mut s, cfg.format, &cfg.opts, if path == "-" { None } else { Some(path) });
     } else if let Some(o) = &out_path {
         let f = match std::fs::OpenOptions::new().write(true).create_new(true).open(o) { Ok(f) => f, Err(e) => { eprintln!("xz: {}: {}", o, e); *status = 1; return; } };
         let mut w = std::io::BufWriter::with_capacity(1 << 20, f);
         {
             let mut s = WriteSink { w: &mut w };
-            res = decode_any(inp, &mut s, cfg.format, &cfg.opts);
+            res = decode_any(inp, &mut s, cfg.format, &cfg.opts, if path == "-" { None } else { Some(path) });
         }
         let flushed = w.flush().is_ok();
         drop(w);
@@ -240,7 +240,7 @@ fn process(cfg: &Cfg, path: &str, status: &mut i32) {
         let mut bw = std::io::BufWriter::with_capacity(1 << 20, &mut lock);
         {
             let mut s = WriteSink { w: &mut bw };
-            res = decode_any(inp, &mut s, cfg.format, &cfg.opts);
+            res = decode_any(inp, &mut s, cfg.format, &cfg.opts, if path == "-" { None } else { Some(path) });
         }
         let _ = bw.flush();
     }
@@ -324,7 +324,7 @@ pub fn main_xz(prog: &str, args: Vec<String>) -> i32 {
             }
         }
     }
-    if let Some(t) = threads { cfg.opts.threads = if t == 0 { cpus() } else { t }; }
+    cfg.opts.threads = match threads { Some(0) | None => cpus(), Some(t) => t };
     let _ = &cfg.name;
     if cfg.list { return if cfg.files.is_empty() { eprintln!("xz: --list does not support reading from standard input"); 1 } else { list_files(&cfg) }; }
     if !decompress && !cfg.test {

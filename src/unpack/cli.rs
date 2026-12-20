@@ -29,12 +29,39 @@ Options:
       --max-file SIZE     bytes in one file, default 16G
       --max-ratio N       output bytes per input byte, judged after 64 MiB, default 1000 (0 = off)
       --max-memory SIZE   xz dictionary memory limit, default 1G
+  -j, --threads N         threads for decoding a multi-block .tar.xz (default: 4 or all cores if fewer)
       --format FMT        tar, tar.gz, tar.xz or zip instead of detecting
   -q, --quiet             print nothing but errors (and the JSON report with --json)
   -h, --help, -V, --version
 Exit status: 0 all entries extracted, 3 some entries were refused, 1 error or limit reached, 2 usage.
 A refused entry is never written. See docs/POLICY.md for the reason codes.
 ";
+
+/// Collects the decoder's output into chunks of about 1 MiB and passes them to the thread that extracts.
+struct PipeSink { tx: Option<std::sync::mpsc::SyncSender<Vec<u8>>>, buf: Vec<u8> }
+
+impl Sink for PipeSink {
+    fn write(&mut self, d: &[u8]) -> Result<(), XzError> {
+        let mut i = 0usize;
+        while i < d.len() {
+            let room = (1usize << 20) - self.buf.len();
+            let k = if d.len() - i < room { d.len() - i } else { room };
+            self.buf.extend_from_slice(&d[i..i + k]);
+            i += k;
+            if self.buf.len() >= (1 << 20) { self.send()?; }
+        }
+        Ok(())
+    }
+    fn finish(&mut self) -> Result<(), XzError> { self.send() }
+}
+
+impl PipeSink {
+    fn send(&mut self) -> Result<(), XzError> {
+        if self.buf.is_empty() { return Ok(()); }
+        let chunk = std::mem::replace(&mut self.buf, Vec::with_capacity(1 << 20));
+        match &self.tx { Some(tx) => tx.send(chunk).map_err(|_| XzError::Sink), None => Err(XzError::Sink) }
+    }
+}
 
 struct CountRead { inner: std::fs::File, n: Arc<AtomicU64> }
 
@@ -78,6 +105,7 @@ pub fn main_unpack(args: Vec<String>) -> i32 {
     let mut strip = 0usize;
     let mut mem = 1u64 << 30;
     let mut fmt: Option<String> = None;
+    let mut threads = std::cmp::min(4, crate::cli_xz::cpus());
     let mut i = 0usize;
     if !args.is_empty() && args[0] == "check" { check = true; i = 1; }
     while i < args.len() {
@@ -102,6 +130,7 @@ pub fn main_unpack(args: Vec<String>) -> i32 {
             "--max-file" => size_opt!(lim.max_file),
             "--max-memory" => size_opt!(mem),
             "--format" => { fmt = val(&mut i); }
+            "-j" | "--threads" => { match val(&mut i).and_then(|v| v.parse::<usize>().ok()) { Some(n) if n >= 1 => threads = n, _ => { eprintln!("unpack: --threads needs a number of at least 1"); return 2; } } }
             _ if name.starts_with('-') && name != "-" => { eprintln!("unpack: unknown option {}; try `unpack --help'", name); return 2; }
             _ => { if archive.is_some() { eprintln!("unpack: one archive at a time; got {} and {}", archive.clone().unwrap_or_default(), a); return 2; } archive = Some(a); }
         }
@@ -155,26 +184,59 @@ pub fn main_unpack(args: Vec<String>) -> i32 {
             match std::fs::File::open(&archive) { Ok(f) => Box::new(CountRead { inner: f, n: counter.clone() }), Err(_) => return Err(XzError::Truncated) }
         };
         let mut inp = Input::from_reader(rd);
-        let mut tar = TarReader::new(&mut ex);
-        match format.as_str() {
-            "tar" => {
-                loop {
-                    let n = inp.fill(1 << 16);
-                    if n == 0 { break; }
-                    tar.write(inp.data())?;
-                    inp.consume(n);
-                }
+        // decoding and writing files run on two threads: the decoder hands chunks to the tar reader through a bounded queue
+        let fmt = format.as_str();
+        std::thread::scope(|sc| {
+            let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(6);
+            let exr = &mut ex;
+            let consumer = sc.spawn(move || -> Result<(), XzError> {
+                let mut tar = TarReader::new(exr);
+                for chunk in rx { tar.write(&chunk)?; }
                 tar.finish()
+            });
+            let mut pipe = PipeSink { tx: Some(tx), buf: Vec::with_capacity(1 << 20) };
+            let dec: Result<(), XzError> = match fmt {
+                "tar" => {
+                    let mut r = Ok(());
+                    loop {
+                        let n = inp.fill(1 << 16);
+                        if n == 0 { break; }
+                        if let Err(e) = pipe.write(inp.data()) { r = Err(e); break; }
+                        inp.consume(n);
+                    }
+                    r.and_then(|_| pipe.finish())
+                }
+                "tar.gz" => inflate::decode_gzip(&mut inp, &mut pipe, max_out).map(|_| ()),
+                "tar.xz" => {
+                    let mut o = Opts::new();
+                    o.mem_limit = mem;
+                    o.max_out = max_out;
+                    o.threads = threads;
+                    let mut done = None;
+                    // several blocks: decode them on several threads (the file is read block by block)
+                    if threads > 1 && archive != "-" {
+                        let src = crate::xz::Src::Path(archive.clone());
+                        if let Ok(len) = std::fs::metadata(&archive).map(|m| m.len()) {
+                            if let Ok(streams) = container::list_streams(&src, len) {
+                                if streams.iter().map(|s| s.blocks).sum::<u64>() >= 2 {
+                                    counter.store(len, Ordering::Relaxed);
+                                    done = Some(container::decode_xz_parallel(src, streams, &mut pipe, &o).map(|_| ()));
+                                }
+                            }
+                        }
+                    }
+                    match done { Some(r) => r, None => container::decode_xz(&mut inp, &mut pipe, &o).map(|_| ()) }
+                }
+                _ => Err(XzError::Format),
+            };
+            pipe.tx = None; // closes the queue; the consumer finishes what it has
+            let cons = match consumer.join() { Ok(r) => r, Err(_) => Err(XzError::Sink) };
+            match (dec, cons) {
+                (Err(e), _) if !matches!(e, XzError::Sink) => Err(e),
+                (_, Err(e)) => Err(e),
+                (r, Ok(())) => r,
             }
-            "tar.gz" => inflate::decode_gzip(&mut inp, &mut tar, max_out).map(|_| ()),
-            "tar.xz" => {
-                let mut o = Opts::new();
-                o.mem_limit = mem;
-                o.max_out = max_out;
-                container::decode_xz(&mut inp, &mut tar, &o).map(|_| ())
-            }
-            _ => Err(XzError::Format),
-        }
+        })
     })();
     ex.finish();
     let secs = started.elapsed().as_secs_f64();

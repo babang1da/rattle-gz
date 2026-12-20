@@ -4,7 +4,8 @@ pub mod container;
 pub mod filters;
 pub mod lzma;
 
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
+use std::sync::Arc;
 
 pub enum XzError {
     Format,                 // not an xz (or lzma) file
@@ -106,4 +107,55 @@ pub struct Report {
     pub streams: Vec<StreamInfo>,
     pub warnings: Vec<String>,
     pub out_bytes: u64,
+}
+
+/// Where an archive can be read at random: memory or a file (reopened per reader, so threads do not share an offset).
+#[derive(Clone)]
+pub enum Src { Mem(Arc<Vec<u8>>), Path(String) }
+
+impl Src {
+    pub fn read_at(&self, off: u64, n: usize) -> Result<Vec<u8>, XzError> {
+        match self {
+            Src::Mem(v) => {
+                let end = off.checked_add(n as u64).ok_or(XzError::Truncated)?;
+                if end > v.len() as u64 { return Err(XzError::Truncated); }
+                Ok(v[off as usize..end as usize].to_vec())
+            }
+            Src::Path(p) => {
+                let mut f = std::fs::File::open(p).map_err(|_| XzError::Truncated)?;
+                f.seek(SeekFrom::Start(off)).map_err(|_| XzError::Truncated)?;
+                let mut b = vec![0u8; n];
+                f.read_exact(&mut b).map_err(|_| XzError::Truncated)?;
+                Ok(b)
+            }
+        }
+    }
+}
+
+/// A reader over the bytes `pos..end` of a `Src`.
+pub struct RangeReader { pub src: Src, pub f: Option<std::fs::File>, pub pos: u64, pub end: u64 }
+
+impl Read for RangeReader {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.pos >= self.end { return Ok(0); }
+        let want = if ((self.end - self.pos) as u128) < buf.len() as u128 { (self.end - self.pos) as usize } else { buf.len() };
+        match &self.src {
+            Src::Mem(v) => {
+                let s = self.pos as usize;
+                if s + want > v.len() { return Ok(0); }
+                buf[..want].copy_from_slice(&v[s..s + want]);
+            }
+            Src::Path(p) => {
+                if self.f.is_none() { self.f = Some(std::fs::File::open(p)?); }
+                if let Some(f) = &mut self.f {
+                    f.seek(SeekFrom::Start(self.pos))?;
+                    let k = f.read(&mut buf[..want])?;
+                    self.pos += k as u64;
+                    return Ok(k);
+                }
+            }
+        }
+        self.pos += want as u64;
+        Ok(want)
+    }
 }
