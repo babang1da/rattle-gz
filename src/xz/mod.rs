@@ -73,6 +73,8 @@ impl Input {
     pub fn is_file_backed(&self) -> bool { self.rd.is_some() && self.file }
     pub fn data(&self) -> &[u8] { &self.buf[self.pos..self.end] }
     pub fn consume(&mut self, n: usize) { self.pos += n; }
+    /// Takes back the last `n` consumed bytes (only valid right after `consume`, before the next `fill`).
+    pub fn unconsume(&mut self, n: usize) { self.pos -= if n > self.pos { self.pos } else { n }; }
     /// Offset in the whole input of the next unread byte.
     pub fn offset(&self) -> u64 { self.base + self.pos as u64 }
 }

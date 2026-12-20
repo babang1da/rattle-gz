@@ -1,6 +1,11 @@
-// unpack: a safe archive toolkit. Decodes xz, lzma, tar, zip (and gzip through gz) with no build scripts and no C.
+// unpack: a safe archive toolkit. Decodes xz, tar, tar.gz and zip with no build scripts and no C, and refuses
+// archives that try to write outside the target directory.
 mod cli_xz;
+mod inflate;
+mod tar;
+mod unpack;
 mod xz;
+mod zip;
 
 pub const VERSION: &str = "0.1.0";
 
@@ -11,9 +16,8 @@ fn main() {
     let code = match prog.as_str() {
         "xz" | "unxz" | "xzcat" | "lzcat" | "unlzma" | "lzma" => cli_xz::main_xz(&prog, args),
         _ => {
-            if args.is_empty() { eprintln!("usage: unpack xz [OPTION]... [FILE]..."); 2 }
-            else if args[0] == "xz" || args[0] == "unxz" || args[0] == "xzcat" { let p = args.remove(0); cli_xz::main_xz(&p, args) }
-            else { eprintln!("unpack: unknown command {}", args[0]); 2 }
+            if !args.is_empty() && (args[0] == "xz" || args[0] == "unxz" || args[0] == "xzcat") { let p = args.remove(0); cli_xz::main_xz(&p, args) }
+            else { unpack::cli::main_unpack(args) }
         }
     };
     std::process::exit(code);
