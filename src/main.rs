@@ -10,7 +10,7 @@ use std::io::{IsTerminal, Read, Write};
 
 const VERSION: &str = "0.1.0";
 
-const HELP: &str = "gz 0.1.0: gzip-compatible compression with a proved decompressor
+const HELP: &str = "gz 0.1.0: gzip-compatible compression on a proved deflate decoder
 usage: gz [OPTION]... [FILE]...
   -d, --decompress     decompress (also: gunzip, zcat)
   -c, --stdout         write to standard output, keep the input files
@@ -60,6 +60,9 @@ struct Ctx {
     o: Opts,
     crc: Crc,
     status: i32, // 0, 2 (warning) or 1 (error)
+    listed: u32,
+    total_c: u64,
+    total_u: u64,
 }
 
 impl Ctx {
@@ -450,6 +453,9 @@ fn list_one(ctx: &mut Ctx, shown: &str, input: &[u8], name: &str, csize: u64) {
         Some(s) => s,
         None => shown.to_string(),
     };
+    ctx.listed += 1;
+    ctx.total_c += csize;
+    ctx.total_u += usize32;
     if ctx.o.verbose {
         println!("{:>6} {:08x} {:>19} {:>19} {:>6} {}", "defla", crc, csize, usize32, percent(usize32, body), uname);
     } else {
@@ -656,7 +662,7 @@ fn run(args: Vec<String>) -> i32 {
         Ok(o) => o,
         Err(code) => return code,
     };
-    let mut ctx = Ctx { o, crc: Crc::new(), status: 0 };
+    let mut ctx = Ctx { o, crc: Crc::new(), status: 0, listed: 0, total_c: 0, total_u: 0 };
     let files = ctx.o.files.clone();
     if ctx.o.list {
         print_list_header(&ctx.o);
@@ -670,6 +676,14 @@ fn run(args: Vec<String>) -> i32 {
             } else {
                 file(&mut ctx, &f);
             }
+        }
+    }
+    if ctx.o.list && ctx.listed > 1 {
+        let ratio = percent(ctx.total_u, ctx.total_c);
+        if ctx.o.verbose {
+            println!("{:>6} {:>8} {:>19} {:>19} {:>6} (totals)", "", "", ctx.total_c, ctx.total_u, ratio);
+        } else {
+            println!("{:>19} {:>19} {:>6} (totals)", ctx.total_c, ctx.total_u, ratio);
         }
     }
     ctx.status

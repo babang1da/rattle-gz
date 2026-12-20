@@ -54,6 +54,9 @@ root = f"{tc}/toolchain/root"
 rattle = f"{tc}/bin/rattle"
 os.makedirs(work, exist_ok=True)
 os.makedirs(os.path.dirname(out), exist_ok=True)
+for stale in (out, out + ".build-log"):   # a failed build must not leave an older binary that looks like this one
+    if os.path.exists(stale):
+        os.remove(stale)
 
 got = hashlib.sha256(open(rattle, "rb").read()).hexdigest()
 if got != COMPILER_SHA:

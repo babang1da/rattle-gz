@@ -35,7 +35,7 @@ w("# Benchmark results\n")
 w(f"Measured {meta['date']} on **{meta['cpu']}**, kernel {meta['kernel']}, with every command pinned to CPUs `{meta['cpus_used']}` "
   f"of {meta['cores_total']} (so at most {meta['multi_threads']} threads). The machine was shared with other jobs: load average {meta['load_start'][0]:.1f} at the start, "
   f"{meta['load_end'][0]:.1f} at the end. Each number is the best of {meta['reps_dec']} runs (decompression) or {meta['reps_comp']} runs (compression).")
-w(f"Tools: {meta['gzip']}; {meta['pigz']}; {meta['libdeflate']}; `{meta['gz']}`. Reproduce: see [bench/README.md](README.md).\n")
+w(f"Tools: {meta['gzip']}; {meta['pigz']}; {meta['libdeflate']}; `{meta['gz'].splitlines()[0]}`. Reproduce: see [bench/README.md](README.md).\n")
 w("MB/s is uncompressed bytes per second of wall-clock time. CPU is user+sys seconds. RSS is the peak resident memory of the process.\n")
 
 # ------------- decompression
@@ -94,13 +94,14 @@ def decompress_chart():
     labels = [("gzip 1.13", "gzip"), ("pigz -p 1", "pigz"), ("libdeflate gzip", "libdeflate"), ("gz -p 1", "gz")]
     W, rowh, left, top = 860, 26, 190, 64
     groups = [c for c in CORPORA if pick(c, "decompress")]
-    H = top + len(groups) * (len(labels) * rowh + 22) + 44
+    H = top + len(groups) * (len(labels) * rowh + 22 + 22) + 30
     mx = max(mbs(r) for c in groups for l, _ in labels for r in pick(c, "decompress", label=l)) * 1.12
     b = [f'<text x="24" y="30" font-size="19" font-weight="700" fill="#111">Decompression speed, one thread (MB/s of output, higher is better)</text>',
          f'<text x="24" y="50" font-size="12" fill="#555">{html.escape(meta["cpu"])}; best of {meta["reps_dec"]} runs; input is gzip -6 output; output to /dev/null</text>']
     y = top
     for c in groups:
         b.append(f'<text x="24" y="{y + 14}" font-size="13" font-weight="600" fill="#222">{html.escape(NICE.get(c, c))}</text>')
+        y += 22
         for l, t in labels:
             rr = pick(c, "decompress", label=l)
             if not rr: y += rowh; continue

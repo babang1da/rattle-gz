@@ -12,6 +12,10 @@ bench/report.py bench/results.json           # bench/RESULTS.md and docs/img/*.s
 
 `bench/run.py --quick` runs levels 1, 6 and 9 once and takes a few minutes. The full run takes about half an hour.
 
+`bench/results.json` in this repository was measured with the proved `gz` whose executable SHA-256 is
+`7c227daffe39d9d4518d3e66d8df24020de2a820a5589020440b276a08e645ec` (source commit `9fb5f82`). The later commits change only the `--help`
+first line and add the `(totals)` line of `-l`; decompressing Silesia took the same CPU time (0.67 s against 0.68 s, best of 7).
+
 ## Method
 
 - **Pinned CPUs.** Each command runs with CPU affinity limited to `--cpus` (default `0-3`), so a "4-thread" row never uses more than four cores,

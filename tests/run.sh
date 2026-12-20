@@ -130,6 +130,9 @@ says "list header" "compressed        uncompressed  ratio uncompressed_name" "$G
 a=$("$G" -l text.6.gz | tail -1 | awk '{print $1, $2, $3}'); b=$(gzip -l text.6.gz | tail -1 | awk '{print $1, $2}')
 [ "${a% *}" = "${b% *}" ] || [ "$(echo $a | awk '{print $1,$2}')" = "$b" ] && ok || bad "-l numbers match gzip" "$a vs $b"
 
+gzip -c one > l1.gz; gzip -c text > l2.gz
+says "-l totals line with several files" "(totals)" "$G" -l l1.gz l2.gz
+
 # ---- recursive
 mkdir -p r/sub; cp text r/a; cp one r/sub/b; "$G" -r r; [ -e r/a.gz ] && [ -e r/sub/b.gz ] && [ ! -e r/a ] && ok || bad "-r compress"
 "$G" -dr r; [ -e r/a ] && [ -e r/sub/b ] && ok || bad "-r decompress"
