@@ -9,8 +9,8 @@
 [![Deflate proved](https://img.shields.io/badge/deflate-proved%20against%20a%20spec-brightgreen)](docs/PROOF.md)
 
 **This repository is a small toolkit of static Linux x86-64 binaries, written in Anthropic's research language [Rattle](https://github.com/anthropics/rattle), for compressing and safely unpacking archives:**
-`gz` is a gzip and pigz alternative on a formally verified deflate decoder; `unpack` is a safe extractor for tar, tar.gz, tar.xz and zip that refuses zip slip, symlink escapes and bombs,
-and it contains an xz/LZMA2 decoder and encoder (`unpack xz`, an `xz`, `unxz` and `xzcat` alternative). The compiler proves each whole executable free of undefined behavior (memory safety, not functional correctness except where stated below).
+`gz` is a gzip and pigz alternative on a formally verified deflate decoder; `unpack` is a safe extractor for tar, tar.gz, tar.xz, tar.zst and zip that refuses zip slip, symlink escapes and bombs,
+and it contains an xz/LZMA2 decoder and encoder (`unpack xz`, an `xz`, `unxz` and `xzcat` alternative) and a Zstandard decoder (`unpack zstd -d`, a `zstd -d`, `unzstd` and `zstdcat` alternative). The compiler proves each whole executable free of undefined behavior (memory safety, not functional correctness except where stated below).
 
 Why that matters for xz and archive tools: in 2024 a backdoor ([CVE-2024-3094](https://nvd.nist.gov/vuln/detail/CVE-2024-3094)) was hidden in xz Utils inside the build scripts and binary test files of the release tarballs
 ([maintainer's account](https://tukaani.org/xz-backdoor/), [original disclosure](https://www.openwall.com/lists/oss-security/2024/03/29/4)). Rattle has no build scripts, no macros that run code and no `include_bytes`, and these tools have no C, so that hiding place does not exist here.
@@ -21,6 +21,7 @@ That is a reduction of attack surface, not a guarantee: the compiler is research
 | `gz` | `gzip`, `pigz` | deflate proved against a formal spec; 2.1x faster than GNU gzip | below |
 | `unpack` | `tar -x`, `unzip`, safe archive extraction | refuses path traversal, link tricks, devices, setuid and bombs; `--json` report | [unpack](#unpack-safe-unpacking-of-tar-targz-tarxz-and-zip-with-an-xz-decoder-written-in-rattle) |
 | `unpack xz` | `xz`, `unxz`, `xzcat` | xz/LZMA2 decoder byte-identical to xz 5.8.1 and 7-Zip on the official test files; basic encoder, presets 0 to 6 | [xz](#xz-decoding-speed-and-memory) |
+| `unpack zstd` | `zstd -d`, `unzstd`, `zstdcat`, `tar --zstd -x` | Zstandard decoder byte-identical to libzstd 1.5.7 on Silesia, enwik8 and Linux source at levels 1 to 22; 1.45x its time on average; decode only | [zstd](#zstandard-unpack-zstd--d-tarzst-and-gz---format-zstd) |
 
 **gz is a drop-in replacement for `gzip` and `pigz`** (same flags, same `.gz` files, multi-member files, CRC-32 and size checks, `gunzip` and `zcat` names)
 that runs the **formally verified deflate decoder and encoder from Anthropic's [Rattle](https://github.com/anthropics/rattle) zlib example**.
