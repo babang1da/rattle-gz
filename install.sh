@@ -1,8 +1,9 @@
 #!/bin/sh
-# Installer for gz and unpack: puts two static binaries on your PATH, with gunzip, zcat, unxz and xzcat links.
+# Installer for gz and unpack: puts two static binaries on your PATH, with gunzip, zcat, unxz, xzcat, unzstd and zstdcat links.
 #   curl -fsSL https://raw.githubusercontent.com/babang1da/rattle-gz/main/install.sh | sh
 # Options (env): GZ_REPO=babang1da/rattle-gz  GZ_VERSION=latest  GZ_BIN_DIR=$HOME/.local/bin  GZ_TOOLS="gz unpack"  GZ_NO_LINKS=1
 #                GZ_XZ_LINK=1 (also link `xz` to unpack: only decompression and a basic compressor exist, so it is off by default)
+#                GZ_ZSTD_LINK=1 (also link `zstd` to unpack: only decompression exists, so it would shadow the real zstd; off by default)
 #                GZ_BASE_URL=<mirror of the release assets>
 # Each binary is checked against its published SHA-256 before it is installed. Linux x86-64 only (a Rattle limit; use Docker or WSL elsewhere).
 set -eu
@@ -27,10 +28,11 @@ for t in $TOOLS; do
   if [ -z "${GZ_NO_LINKS:-}" ]; then
     case $t in
       gz) for n in gunzip zcat; do ln -sf "$BIN_DIR/gz" "$BIN_DIR/$n"; done ;;
-      unpack) for n in unxz xzcat; do ln -sf "$BIN_DIR/unpack" "$BIN_DIR/$n"; done
-              [ -z "${GZ_XZ_LINK:-}" ] || ln -sf "$BIN_DIR/unpack" "$BIN_DIR/xz" ;;
+      unpack) for n in unxz xzcat unzstd zstdcat; do ln -sf "$BIN_DIR/unpack" "$BIN_DIR/$n"; done
+              [ -z "${GZ_XZ_LINK:-}" ] || ln -sf "$BIN_DIR/unpack" "$BIN_DIR/xz"
+              [ -z "${GZ_ZSTD_LINK:-}" ] || ln -sf "$BIN_DIR/unpack" "$BIN_DIR/zstd" ;;
     esac
   fi
 done
 case ":$PATH:" in *":$BIN_DIR:"*) ;; *) echo "install: add $BIN_DIR to your PATH";; esac
-echo "install: try   gz -k somefile   |   unpack archive.tar.xz -C out/   |   unpack check archive.zip --json"
+echo "install: try   gz -k somefile   |   unpack archive.tar.xz -C out/   |   unpack check archive.zip --json   |   unzstd file.zst"

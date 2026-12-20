@@ -1,0 +1,28 @@
+name: zstd bug (zstd -d, .tar.zst)
+description: unpack decoded a Zstandard file wrongly, refused a good file, accepted a corrupt one that libzstd refuses, or crashed
+labels: [bug, zstd]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **If a crafted `.zst` or `.tar.zst` made `unpack` or `gz` crash with a memory error, write outside the target directory, or hang, do not open a public issue.** Use the private security advisory link on the issue chooser instead.
+  - type: textarea
+    id: cmd
+    attributes:
+      label: The command, its output and its exit status
+      description: "For example `unpack zstd -dc f.zst | sha256sum; echo $?`. Attach the file if you can, or say how it was made (`zstd` version and options, `--long`, a dictionary?)."
+      render: text
+    validations: { required: true }
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected, and what `zstd -d` (libzstd) does with the same file
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: "`unpack --version`, and whether the binary is from a release or built by you (`bin/unpack.build-log` says if the proofs were checked)"
+  - type: input
+    id: env
+    attributes:
+      label: "CPU model and kernel (`uname -r`)"

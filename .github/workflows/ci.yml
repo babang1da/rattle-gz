@@ -40,6 +40,20 @@ jobs:
         run: REUSE=1 scripts/build-unpack.sh "$TC/rattle"
       - name: Test unpack (xz round trips, official xz test files, hostile archives, fuzzing)
         run: tests/unpack.sh
+      - name: Fetch the reference zstd 1.5.7, the zstd project's test files and the python bindings (test oracle only)
+        run: |
+          bench/fetch-zstd-ref.sh "$RUNNER_TEMP/zstd-ref"
+          tests/fetch-zstd-tests.sh "$RUNNER_TEMP/zstd-tests"
+          python3 -m pip install --quiet --target "$RUNNER_TEMP/pylib" zstandard==0.26.0
+      - name: Test the zstd decoder (golden files, parameter sweeps, dictionaries, tar.zst, differential fuzz)
+        env:
+          ZSTD_PYLIB: ${{ runner.temp }}/pylib
+        run: |
+          python3 -I tests/zstd_test.py bin/unpack "$RUNNER_TEMP/zstd-tests" "$RUNNER_TEMP/zstd-work"
+          python3 -I tests/make_evil.py "$RUNNER_TEMP/evil" > /dev/null
+          python3 -I tests/zstd_unpack_test.py bin/unpack "$RUNNER_TEMP/zstd-ref/zstd" "$RUNNER_TEMP/evil" "$RUNNER_TEMP/zstd-unpack"
+          python3 -I tests/fuzz_zstd.py bin/unpack 3000 1
+          tests/zstd_corpus.sh bin/unpack "$RUNNER_TEMP/zstd-ref/zstd" "$RUNNER_TEMP/zstd-corpus" "$RUNNER_TEMP/zstd-tests/golden-compression/http" "$RUNNER_TEMP/zstd-tests/golden-compression/large-literal-and-match-lengths"
       - uses: actions/upload-artifact@v4
         with:
           name: gz-linux-x86_64

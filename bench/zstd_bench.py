@@ -2,7 +2,7 @@
 """Zstandard decoder benchmark: `unpack zstd -d` against the reference C `zstd -d` (1.5.7), single thread, output to /dev/null.
 Each corpus is compressed once by the reference zstd (cached in DATA_DIR/zstd-cache), then both decoders read the same file.
 Wall time is the best of N runs; peak RSS from wait4; the SHA-256 of both outputs must equal the SHA-256 of the corpus.
-usage: zstd_bench.py DATA_DIR PATH/TO/unpack PATH/TO/zstd [--runs N] [--cpus 0,1] [--out zstd-results.json] [--only silesia.tar,...]
+usage: zstd_bench.py DATA_DIR PATH/TO/unpack PATH/TO/zstd [--runs N] [--cpus 0,1] [--out zstd-results.json] [--only silesia.tar,...] [--prepare]
 DATA_DIR holds silesia.tar, enwik8, linux-300M.tar (see bench/README.md). Run it on a quiet machine; it uses one decoder thread at a time
 (compression for the cache uses 2 threads)."""
 import hashlib, json, os, platform, subprocess, sys, time
@@ -14,6 +14,7 @@ only = arg("--only", "").split(",") if "--only" in sys.argv else None
 cache = os.path.join(data, "zstd-cache"); os.makedirs(cache, exist_ok=True)
 CORPORA = [("silesia.tar", "Silesia (tar, 212 MB)"), ("enwik8", "enwik8 (100 MB)"), ("linux-300M.tar", "Linux 6.12 source (tar, first 300 MiB)")]
 SETTINGS = [("-1", ["-1"]), ("-3", ["-3"]), ("-9", ["-9"]), ("-19", ["-19"]), ("-3 --long=27", ["-3", "--long=27"]), ("--ultra -22 --long=27", ["--ultra", "-22", "--long=27"])]
+ULTRA_ONLY = ("silesia.tar",)   # level 22 compresses at about 1 MB/s: only the first corpus gets it
 pin = ["taskset", "-c", cpus]
 def run(cmd):
     t = time.time()
@@ -43,9 +44,11 @@ for fname, label in CORPORA:
     if not os.path.exists(f) or (only and fname not in only): continue
     want = sha(f); size = os.path.getsize(f)
     for tag, opts in SETTINGS:
+        if tag.startswith("--ultra") and fname not in ULTRA_ONLY: continue
         z = os.path.join(cache, fname + "." + tag.replace(" ", "_").replace("-", "") + ".zst")
         if not os.path.exists(z):
             subprocess.run(["nice", "-n", "10", zstd, "-q", "-T2", "-f"] + opts + [f, "-o", z + ".tmp"], check=True); os.rename(z + ".tmp", z)
+        if "--prepare" in sys.argv: continue
         long = ["--long=27"] if "--long=27" in opts else []
         tools = [("zstd -d (C, 1.5.7)", [zstd, "-d", "-c", "-q"] + long + [z]), ("unpack zstd -d", [unpack, "zstd", "-d", "-c", "-q"] + long + [z])]
         for tl, cmd in tools:
@@ -57,6 +60,7 @@ for fname, label in CORPORA:
             row = dict(corpus=fname, label=label, setting=tag, tool=tl, wall=round(best, 3), rss_mib=round(rss, 1), out_bytes=n, comp_bytes=os.path.getsize(z),
                        mb_s=round(n / 1e6 / best, 1), identical=(d == want and n == size), rc=rc2)
             print(row, flush=True); res["rows"].append(row)
+if "--prepare" in sys.argv: sys.exit(0)
 res["meta"]["loadavg_at_end"] = os.getloadavg()
 json.dump(res, open(outp, "w"), indent=1)
 

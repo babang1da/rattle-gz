@@ -51,6 +51,7 @@ Used for testing and benchmarks, not distributed (downloaded by `bench/fetch-xz-
 - The test files of [tukaani-project/xz](https://github.com/tukaani-project/xz) (`tests/files`, public domain): data for `tests/xz_official.sh`.
 - XZ Utils / liblzma 5.8.1 (public domain and 0BSD), GNU tar (GPL-3.0) and 7-Zip 25.01 (LGPL, a static binary used only as a reference decoder): reference tools on the machine that runs the benchmark.
 - The Linux kernel 6.12 source tarball from kernel.org (GPL-2.0, not redistributed) and the Silesia corpus (Sebastian Deorowicz): benchmark inputs.
+
 ## Zstandard decoder (`src/zstd/`, `src/cli_zstd.rs`)
 
 Written for this project from [RFC 8878](https://www.rfc-editor.org/rfc/rfc8878) (Collet and Kucherawy, IETF), and MIT-licensed like the rest of our files.
