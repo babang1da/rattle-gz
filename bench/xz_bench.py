@@ -22,7 +22,7 @@ def digest(cmd):
         h.update(b); n += len(b)
     p.wait()
     return h.hexdigest(), n, p.returncode
-res = {"loadavg_at_start": os.getloadavg(), "machine": {"cpus": os.cpu_count(), "xz": subprocess.run(["xz", "--version"], capture_output=True, text=True).stdout.split("\n")[0],
+res = {"unpack_sha256": hashlib.sha256(open(unpack, "rb").read()).hexdigest(), "loadavg_at_start": os.getloadavg(), "machine": {"cpus": os.cpu_count(), "xz": subprocess.run(["xz", "--version"], capture_output=True, text=True).stdout.split("\n")[0],
                    "7zz": subprocess.run([sz], capture_output=True, text=True).stdout.strip().split("\n")[0] if os.path.exists(sz) else None},
        "decode": [], "extract": []}
 def tools(f, mt):

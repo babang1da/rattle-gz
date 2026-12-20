@@ -59,7 +59,7 @@ p{{font-size:33px;color:#aab1d0;margin:14px 0 46px;max-width:1080px}}
 .k{{display:flex;gap:28px}} .c{{background:#171b30;border-radius:16px;padding:22px 30px}} .c div{{font-size:58px;font-weight:700;color:#8be28b}} .c span{{font-size:21px;color:#aab1d0}}
 .f{{position:absolute;bottom:30px;left:80px;font-size:20px;color:#7e87ad}}
 </style><div class="w"><h1><b>unpack</b> tar, zip, xz</h1>
-<p>Extracts tar, tar.gz, tar.xz and zip, and refuses zip slip, symlink tricks and bombs. Written in Rattle, memory-safe by proof. One static binary.</p>
+<p>Extracts tar, tar.gz, tar.xz and zip, and refuses zip slip, symlink tricks and bombs. Written in Rattle, whose compiler proves the program free of memory errors. One static binary.</p>
 <div class="k"><div class="c"><div>{n_cases}/{n_cases}</div><span>hostile archives handled</span></div>
 <div class="c"><div>80/80</div><span>official xz test files match xz</span></div>
 <div class="c"><div>byte-identical</div><span>to xz, 7-Zip and GNU tar on Silesia and the Linux kernel</span></div></div>

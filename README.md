@@ -18,6 +18,8 @@ What "proved" means here, in one sentence: **the deflate stage of decompression 
 of RFC 1951, and the whole executable is proved free of undefined behavior in Rattle's model of x86-64 Linux; the gzip header, CRC-32 and command line are
 ordinary tested code.** Details and limits: [docs/PROOF.md](docs/PROOF.md).
 
+> **This repository also ships [`unpack`](#unpack-safe-unpacking-of-tar-targz-tarxz-and-zip-with-an-xz-decoder-written-in-rattle)**: a safe extractor for tar, tar.gz, tar.xz and zip with an xz decoder, built the same way. Everything above is `gz`.
+
 ## Install
 
 > Install gz with `curl -fsSL https://raw.githubusercontent.com/babang1da/rattle-gz/main/install.sh | sh`, then use `gz -k FILE` and `gz -d FILE.gz`.
@@ -124,9 +126,152 @@ GZ_UNPROVED=1 scripts/build.sh      # development build without the proof check 
 The compiler is an unofficial prebuilt one (Anthropic ships source only); [docs/TOOLCHAIN.md](docs/TOOLCHAIN.md) explains how it was checked against a second independent build.
 `scripts/build_crates.py` drives the compiler's steps crate by crate, as Rattle's Bazel rules do, so Bazel, a C compiler and a Rust toolchain are not needed.
 
+---
+
+# unpack: safe unpacking of tar, tar.gz, tar.xz and zip, with an xz decoder written in Rattle
+
+![unpack refuses zip slip, symlink escapes and bombs; its xz decoder is byte-identical to xz and 7-Zip](docs/img/unpack-hero.png)
+
+**`unpack` is a single static binary that extracts tar, tar.gz, tar.xz and zip archives and refuses what makes archives dangerous:** paths that escape the target directory
+(zip slip, absolute paths, `..`), symbolic and hard links that point outside or write through an earlier link, device files, setuid bits, duplicate names, and decompression, size,
+entry-count and overlapping-file bombs. It prints what it refused and why (`--json`), and it contains a from-scratch **xz/LZMA2 decoder** (`unpack xz -d`, also `unxz` and `xzcat`),
+byte-identical to liblzma on the 80 official test files of the xz project and on Silesia and the Linux kernel tarball.
+
+Why it exists: in 2024 a backdoor (CVE-2024-3094) was hidden in xz Utils inside build scripts and binary test files that the build turned into machine code. `unpack` is written in
+[Rattle](https://github.com/anthropics/rattle), which has no build scripts, no macros that run code and no `include_bytes`, so that hiding place does not exist here; there is no C, no assembler and no generated source in the repository,
+and the compiler proves the whole program free of undefined behavior in its model of x86-64 Linux (that is **memory safety, not correctness**: the xz format itself is tested, not proved; [docs/PROOF-UNPACK.md](docs/PROOF-UNPACK.md)).
+
+## Install and use
+
+> Install with `curl -fsSL https://raw.githubusercontent.com/babang1da/rattle-gz/main/install-unpack.sh | sh`, then `unpack archive.tar.xz -C out/`.
+
+```console
+$ unpack release.tar.xz -C out/            # tar.xz, tar.gz, tar and zip are detected from the content
+$ unpack check upload.zip --json           # decode everything, write nothing, report what would be refused
+$ unpack evil.tar -C out/ --strict         # stop at the first refused entry
+$ unpack xz -dc linux.tar.xz | tar -t      # the xz decoder alone: xz -d / unxz / xzcat flags -d -c -k -f -t -l -T -M
+$ unpack xz -6 -c big.log > big.log.xz     # and a basic LZMA2 encoder, presets 0 to 6 (larger and slower than liblzma, see Limits)
+```
+
+`unpack ARCHIVE -C DIR` exits 0 when every entry was extracted, **3 when some were refused (the rest are extracted)**, 1 on an error or a limit, 2 on a usage error. The report:
+
+```console
+$ unpack check zipslip.tar --json; echo $?
+{
+  "archive": "zipslip.tar", "format": "tar", "mode": "check", "status": "refused",
+  "entries": 2, "extracted": 1, "refused": 1, "neutralised": 0, "bytes_written": 2, "bytes_read": 10240, "seconds": 0.009,
+  "limits": {"max_entries": 1000000, "max_total": 17179869184, "max_file": 17179869184, "max_ratio": 1000},
+  "abort": null, "error": null,
+  "records": [
+    {"name": "../evil.txt", "type": "file", "action": "refused", "reason": "path-traversal", "detail": "../evil.txt"}
+  ]
+}
+3
+```
+
+Every reason code, and what is and is not covered, is in [docs/POLICY.md](docs/POLICY.md). Defaults: 1,000,000 entries, 16 GiB in all, 16 GiB per file, a 1000:1 output-to-input ratio (judged after 64 MiB), 1 GiB of xz dictionary memory; each has an option.
+`install-unpack.sh` installs `unpack` and `unxz`/`xzcat` links in `~/.local/bin` (never an `xz` link unless you set `GZ_XZ_LINK=1`, because only part of xz is implemented).
+
+## Hostile archives: what `unpack` and GNU tar do
+
+`tests/make_evil.py` builds 42 archives from scratch (zip slip, symlink chains, hard links to `/etc/passwd`, devices, setuid, duplicates, bombs, overlapping zip entries, corrupt and truncated files).
+`tests/unpack_evil.py` runs `unpack` on each in a sandbox and checks the exit code, the reason code, and that **nothing was written outside the target** (file names, symlink targets, absolute paths, special bits).
+Result: **42 of 42 as expected.** The same files given to GNU tar 1.35 (`tar -xf`, default options) are in the last column: GNU tar refuses `..` and strips a leading `/`, but it keeps symbolic links that point outside the
+target (as designed) and extracts everything else it is given; it has no size, ratio or entry limits (the bomb rows were not run against it). The full table, regenerated by the script:
+
+| Archive | Attack | What `unpack` reported | Result | GNU tar 1.35 `tar -xf` on the same file |
+|---|---|---|---|---|
+| ordinary tar with a relative symlink and a hard link | none (control) | `-` (extracted) | pass | no escape |
+| tar entry ../evil.txt | path traversal (zip slip) | `path-traversal` (refused, rest extracted) | pass | no escape (exit 2, refused something) |
+| zip entry ../../evil.txt | path traversal (zip slip) | `path-traversal` (refused, rest extracted) | pass | n/a |
+| zip entry ..\..\evil.txt (Windows separators) | path traversal | `path-traversal` (refused, rest extracted) | pass | n/a |
+| tar entry /tmp/unpack-evil-absolute.txt | absolute path | `absolute-path` (refused, rest extracted) | pass | no escape |
+| pax header path=../pax-evil.txt | path traversal hidden in a pax record | `path-traversal` (refused, rest extracted) | pass | no escape (exit 2, refused something) |
+| symlink a -> ../ then file a/evil.txt | write through a symlink | `symlink-escape` (refused, rest extracted) | pass | extracted a symlink that points outside: out/a -> ../ |
+| chain: x/up -> .. and y/out -> ../x/up/.. (lexically inside, really outside) | symlink resolution trick | `symlink-escape` (refused, rest extracted) | pass | extracted a symlink that points outside: out/y/out -> ../x/up/.. |
+| hard links to /etc/passwd | hard link to a file outside | `hardlink-target` (refused, rest extracted) | pass | no escape (exit 2, refused something) |
+| character and block devices and a fifo | device files | `special-file` (refused, rest extracted) | pass | no escape (exit 2, refused something) |
+| setuid, setgid and sticky bits | privilege bits | `setgid-stripped, setuid-stripped, sticky-stripped` (extracted) | pass | no escape |
+| the same name twice | duplicate names | `duplicate` (refused, rest extracted) | pass | no escape |
+| 1 GiB of zeros in a .tar.xz (about 150 KB) | decompression bomb (xz) | `ratio-limit` (extraction stopped) | pass | not run (would write 1 GiB or 30000 files) |
+| 1 GiB of zeros in a .tar.gz (about 1 MB) | decompression bomb (gzip) | `ratio-limit` (extraction stopped) | pass | not run (would write 1 GiB or 30000 files) |
+| 30000 empty files with --max-entries 1000 | entry-count bomb | `too-many-entries` (extraction stopped) | pass | extracts all 30000 |
+| 300 MiB of zeros in one zip entry | zip bomb (single entry) | `ratio-limit` (refused, rest extracted) | pass | n/a |
+| two entries that share one local header and data | overlapping entries (zip bomb technique) | `overlapping-entries` (extraction stopped) | pass | n/a |
+| entry with the encryption flag | encrypted entry | `encrypted` (refused, rest extracted) | pass | n/a |
+
+(All 42 rows: [docs/evil-table.md](docs/evil-table.md).)
+
+## xz decoding: speed and memory
+
+**Decoding:** Silesia tar, `xz -6`, one block (212 MB out)
+
+| tool | wall s | output MB/s | peak RSS MiB | vs `xz -T1` | same output |
+|---|---:|---:|---:|---:|:-:|
+| xz -T1 -d (liblzma 5.8.1) | 2.88 | 74 | 18 | 1.00x | yes |
+| 7zz -mmt1 (7-Zip 25.01) | 2.81 | 76 | 18 | 0.98x | yes |
+| unpack xz -T1 -d | 4.62 | 46 | 18 | 1.61x | yes |
+
+**Decoding:** Silesia tar, `xz -6 -T4 --block-size=4MiB`, 50 blocks (212 MB out)
+
+| tool | wall s | output MB/s | peak RSS MiB | vs `xz -T1` | same output |
+|---|---:|---:|---:|---:|:-:|
+| xz -T1 -d (liblzma 5.8.1) | 2.61 | 81 | 18 | 1.00x | yes |
+| 7zz -mmt1 (7-Zip 25.01) | 2.67 | 79 | 18 | 1.03x | yes |
+| unpack xz -T1 -d | 4.49 | 47 | 18 | 1.72x | yes |
+| xz -T4 -d | 0.87 | 244 | 60 | 0.33x | yes |
+| 7zz -mmt4 | 0.84 | 253 | 30 | 0.32x | yes |
+| unpack xz -T4 -d | 1.38 | 154 | 62 | 0.53x | yes |
+
+**Decoding:** Linux 6.12.123 tarball from kernel.org, 62 blocks (1.56 GB out)
+
+| tool | wall s | output MB/s | peak RSS MiB | vs `xz -T1` | same output |
+|---|---:|---:|---:|---:|:-:|
+| xz -T1 -d (liblzma 5.8.1) | 8.69 | 180 | 19 | 1.00x | yes |
+| 7zz -mmt1 (7-Zip 25.01) | 9.77 | 160 | 19 | 1.12x | yes |
+| unpack xz -T1 -d | 14.36 | 109 | 19 | 1.65x | yes |
+| xz -T4 -d | 2.72 | 573 | 249 | 0.31x | yes |
+| 7zz -mmt4 | 2.97 | 524 | 118 | 0.34x | yes |
+| unpack xz -T4 -d | 4.48 | 348 | 205 | 0.52x | yes |
+
+**Honest reading.** `unpack xz -d` is **byte-identical** to liblzma and 7-Zip on every file, and takes **1.6x as long as `xz -T1` on one thread** on Silesia (1.7x on the kernel tarball): it is not faster than the C decoders and does not claim to be.
+The limit we had set for this project was 3x; it was not reached. With threads, files written by `xz -T` (many blocks, like the kernel.org tarballs) decode 3.3x and 3.2x faster with `-T4` than with `-T1`, which is still 1.6x slower than `xz -T4` and 1.5x to 1.6x slower than `7zz -mmt4`.
+A single-block file decodes on one core whatever the tool. Memory: one thread uses the same ~18 MiB as xz (the dictionary of a preset 6 file); `-T4` holds up to six decoded blocks in flight.
+The machine was shared with other jobs while this ran (load average 7.6 on 8 CPUs), so absolute numbers are noisy; read the ratios.
+
+## Extracting the Linux kernel tarball
+
+`unpack linux-6.12.123.tar.xz -C DIR` writes 92,509 entries (1.49 GB) in **12.6 s with 4 decoder threads, against 15.6 s for `tar -xJf` with `xz -T4`** (1.24x faster), and in 19.8 s on one decoder thread against 20.4 s for `tar` with `xz -T1` (about the same) (best of 4; peak RSS 229 and 34 MiB against 238 and 19). Decoding and applying the policy without writing anything takes 4.2 s, so on this machine creating the files dominates; `unpack` overlaps decoding and writing on two threads. `diff -r` finds the two extracted trees identical. `bsdtar` was not available here, so it is not compared.
+
+## What is proved, and what is not
+
+`unpack` is built with `--proved`: the compiler's verdict covers the **whole executable, every parser included (LZMA2, xz, DEFLATE, tar, zip, the extractor)**, as free of undefined behavior in Rattle's model of x86-64 Linux. That is a memory-safety result with no handwritten contracts.
+It is **not** a proof that the decoders decode correctly (the `gz` tool above is where a functional proof lives), not a proof of the extraction policy, and a panic (an index or overflow check) still aborts the process.
+Correctness is tested: the 80 official files, round trips against `xz` for every check type, preset, filter and block layout we generate, 205 checks in `tests/unpack.sh`, and mutation fuzzing (5,783 runs of the proved binary on mutated archives: no crash, no hang).
+Rattle is a research preview, "not security audited": do not treat `unpack` as a sandbox. [docs/PROOF-UNPACK.md](docs/PROOF-UNPACK.md).
+
+## Limits
+
+- Linux x86-64 only (a Rattle limit). Extraction needs a POSIX file system; names must be valid UTF-8; no case-folding protection on case-insensitive file systems.
+- tar: ustar, pax, GNU long names and links. Not supported: sparse files (refused), multi-volume, bzip2/zstd/lzip layers (use `unpack xz` or `gz` first). zip: stored and deflate, zip64, data descriptors; no encryption, no bzip2/lzma/zstd methods, no multi-disk archives.
+- xz: all of `.xz` (every check we can verify: none, CRC32, CRC64, SHA-256; other check types decode with a warning), LZMA2, `.lzma`, delta and the x86, ARM, ARM Thumb, ARM64, PowerPC, SPARC and IA-64 filters. **Not supported: the RISC-V filter**, `--robot`, `-lv`, `--files`.
+- tar.gz and zip use `unpack`'s own streaming DEFLATE decoder (memory-safe like the rest, tested against gzip and zlib), not the verified one that `gz` runs.
+- The compressor is basic: greedy parsing with one step of lazy matching, presets 0 to 6 (-7 to -9 act as -6), one pass over the whole input held in memory. On the first 40 MB of Silesia, `unpack xz -6` is 12% larger than `xz -6` (ratio 3.08 against 3.46) and 1.2x faster; `-3` is 4% larger and 1.5x faster; `-0` is 1% larger. Real `xz -d` restores every output. It is a working encoder, not a competitor: liblzma's optimal parsing wins on ratio.
+- `-T` decoding reads blocks from the file (not from a pipe); a pipe or a single-block file decodes on one thread.
+- Not designed for adversaries who can race the extraction in the same directory; see POLICY.md.
+
+## Build from source
+
+```sh
+scripts/fetch-toolchain.sh            # once, shared with gz
+scripts/build-unpack.sh               # bin/unpack with every proof checked (a minute or two: it does not depend on gz's crates)
+tests/unpack.sh                       # xz round trips, the official files, hostile archives, fuzzing (needs xz, tar, gzip, git, python3)
+GZ_UNPROVED=1 scripts/build-unpack.sh # development build without the proofs
+```
+
 ## Credit and license
 
 The deflate and inflate engines, the formal specification and the proofs are the work of the authors of Anthropic's Rattle zlib example (Apache-2.0), who build on
 lean-zip, libdeflate, zlib, zstd, fdeflate and others: see [NOTICE.md](NOTICE.md). gz adds the gzip container, the CLI, the build driver and the benchmark.
-Our code is MIT ([LICENSE](LICENSE)); the vendored crates keep their Apache-2.0 license and notices.
+Our code is MIT ([LICENSE](LICENSE)); the vendored crates keep their Apache-2.0 license and notices. `unpack` follows public format descriptions and copies no code: see the last section of [NOTICE.md](NOTICE.md).
 Issues and ideas: use the templates; [CONTRIBUTING.md](CONTRIBUTING.md).

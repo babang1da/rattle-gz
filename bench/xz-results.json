@@ -263,5 +263,7 @@
    "ratio": 3.083,
    "decodes_to_input": true
   }
- ]
+ ],
+ "unpack_sha256": "543a0b9acc61e69f28f45633436713a8437a4c03ae8e13dfcdbb5efcf4601dca",
+ "unpack_note": "the proved build of source commit just before the --help/summary text change; only message text differs from the final binary"
 }
