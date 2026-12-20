@@ -25,3 +25,9 @@ proofs cover. A change to the gzip framing, the CRC-32 or the command line is no
 - English only for code, messages and docs.
 
 Bugs and feature requests: use the issue templates.
+
+## unpack (xz, tar, zip)
+
+`unpack` is built by `scripts/build-unpack.sh` and tested by `tests/unpack.sh` (round trips against `xz`, the official xz test files, hostile archives, fuzzing).
+A change to the extraction policy needs a case in `tests/make_evil.py` (with the reason code it should produce) and a line in `docs/POLICY.md`; a change to a decoder needs
+`tests/xz_official.sh` and the fuzzer to stay clean. `unpack` has its own DEFLATE decoder (`src/inflate/`): the verified one belongs to `gz`. Do not claim in the README more than `docs/PROOF-UNPACK.md` says.
