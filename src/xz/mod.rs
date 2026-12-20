@@ -44,13 +44,15 @@ pub struct Input {
     end: usize,
     eof: bool,
     base: u64,
+    file: bool,
 }
 
 impl Input {
-    pub fn from_reader(r: Box<dyn Read + Send>) -> Input { Input { rd: Some(r), buf: Vec::new(), pos: 0, end: 0, eof: false, base: 0 } }
+    pub fn from_reader(r: Box<dyn Read + Send>) -> Input { Input { rd: Some(r), buf: Vec::new(), pos: 0, end: 0, eof: false, base: 0, file: false } }
+    pub fn from_file(f: std::fs::File) -> Input { let mut i = Input::from_reader(Box::new(f)); i.file = true; i }
     pub fn from_vec(v: Vec<u8>) -> Input {
         let n = v.len();
-        Input { rd: None, buf: v, pos: 0, end: n, eof: true, base: 0 }
+        Input { rd: None, buf: v, pos: 0, end: n, eof: true, base: 0, file: false }
     }
     pub fn fill(&mut self, want: usize) -> usize {
         if self.end - self.pos >= want || self.eof { return self.end - self.pos; }
@@ -68,6 +70,7 @@ impl Input {
         }
         self.end - self.pos
     }
+    pub fn is_file_backed(&self) -> bool { self.rd.is_some() && self.file }
     pub fn data(&self) -> &[u8] { &self.buf[self.pos..self.end] }
     pub fn consume(&mut self, n: usize) { self.pos += n; }
     /// Offset in the whole input of the next unread byte.
@@ -93,6 +96,8 @@ pub struct StreamInfo {
     pub uncompressed: u64,
     pub padding: u64,      // stream padding after it
     pub max_dict: u64,
+    pub offset: u64,       // where the stream starts in the file (only set by the tail scan)
+    pub records: Vec<(u64, u64)>, // (unpadded size, uncompressed size) of each block (only set by the tail scan)
 }
 
 pub struct Report {

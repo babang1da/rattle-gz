@@ -209,7 +209,6 @@ impl Lzma {
             pos += n; proc = proc.wrapping_add(n as u32); pending -= n;
         }
         while pos < limit {
-            if rc.ip > inp.len() { return Err(XzError::Truncated); }
             let pos_state = (proc & pb_mask) as usize;
             if rc.bit(inp, probs, IS_MATCH + (state << 4) + pos_state) == 0 {
                 let prev = if pos > 0 { buf[pos - 1] } else if full0 > 0 { buf[blen - 1] } else { 0 };
@@ -228,7 +227,7 @@ impl Lzma {
                         if rc.bit(inp, probs, base + offs + mbit + sym) == 0 { sym <<= 1; offs &= !mbit; } else { sym = (sym << 1) + 1; offs &= mbit; }
                     }
                 } else {
-                    while sym < 0x100 { sym = (sym << 1) | rc.bit(inp, probs, base + sym) as usize; }
+                    for _ in 0..8 { sym = (sym << 1) | rc.bit(inp, probs, base + sym) as usize; }
                 }
                 buf[pos] = sym as u8;
                 pos += 1;
@@ -298,6 +297,7 @@ impl Lzma {
             pending = len - n;
         }
         rc.norm(inp);
+        if rc.ip > inp.len() { return Err(XzError::Truncated); }
         self.range = rc.range;
         self.code = rc.code;
         self.state = state;
@@ -320,7 +320,12 @@ fn copy_match(buf: &mut [u8], pos: usize, dist: usize, n: usize) {
 #[inline(always)]
 fn copy_from(buf: &mut [u8], pos: usize, src: usize, dist: usize, n: usize, blen: usize) {
     if src + n <= blen && dist + 1 >= n && src < pos {
-        buf.copy_within(src..src + n, pos);
+        if n <= 32 {
+            let mut i = 0usize;
+            while i < n { buf[pos + i] = buf[src + i]; i += 1; }
+        } else {
+            buf.copy_within(src..src + n, pos);
+        }
     } else if src < pos && dist + 1 < n && src + n <= blen {
         // overlapping run: the pattern of period dist + 1 repeats
         let mut i = 0usize;

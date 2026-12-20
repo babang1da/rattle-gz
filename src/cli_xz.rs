@@ -87,6 +87,16 @@ pub fn decode_any(mut inp: Input, sink: &mut dyn Sink, format: u8, opts: &Opts) 
     let n = inp.fill(13);
     let is_xz = n >= 6 && inp.data()[..6] == [0xfd, b'7', b'z', b'X', b'Z', 0x00];
     if format == 1 || (format == 0 && is_xz) {
+        if opts.threads > 1 && inp.is_file_backed() {
+            let mut all: Vec<u8> = Vec::new();
+            loop {
+                let k = inp.fill(1 << 20);
+                if k == 0 { break; }
+                all.extend_from_slice(inp.data());
+                inp.consume(k);
+            }
+            return container::decode_xz_parallel(all, sink, opts);
+        }
         return container::decode_xz(&mut inp, sink, opts);
     }
     if (format == 0 || format == 2) && n >= 13 && plausible_lzma_alone(inp.data()) {
@@ -120,7 +130,7 @@ impl<'a> Sink for LimitSink<'a> {
 fn open_input(path: &str) -> Result<Input, String> {
     if path == "-" { return Ok(Input::from_reader(Box::new(std::io::stdin()))); }
     match std::fs::File::open(path) {
-        Ok(f) => Ok(Input::from_reader(Box::new(f))),
+        Ok(f) => Ok(Input::from_file(f)),
         Err(e) => Err(format!("{}", e)),
     }
 }
