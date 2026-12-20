@@ -108,12 +108,12 @@ The speed numbers are on the same page: 2x GNU gzip, tie with libdeflate on whol
 # unpack launch kit (drafts, nothing here has been posted)
 
 `unpack` lives in this repository next to `gz`. The owner decides whether to publish it as part of `babang1da/rattle-gz` or as its own repository (for example `babang1da/rattle-unpack`: then move
-`src/unpack_main.rs`, `src/{xz,inflate,tar,zip,unpack}/`, `src/cli_xz.rs`, `tests/*unpack*`, `tests/make_evil.py`, `tests/xz_official.sh`, `bench/xz_*`, `bench/*unpack*`, `docs/POLICY.md`, `docs/PROOF-UNPACK.md`, `install-unpack.sh` and
+`src/unpack_main.rs`, `src/{xz,inflate,tar,zip,unpack}/`, `src/cli_xz.rs`, `tests/*unpack*`, `tests/make_evil.py`, `tests/xz_official.sh`, `bench/xz_*`, `bench/*unpack*`, `docs/POLICY.md`, `docs/PROOF-UNPACK.md`, `install.sh` and
 the `build_crates.py` entry, and rename `GZ_*` variables). Every number below is in `bench/XZ-RESULTS.md` (re-run `bench/xz_bench.py` on a quiet machine first: the recorded run shared 8 CPUs with other jobs) or `docs/evil-table.md`.
 
 ## Before posting
 
-1. CI (`ci.yml`) builds `unpack` with every proof checked and runs `tests/unpack.sh`; let it go green. The release workflow attaches `unpack-linux-x86_64`, `.sha256` and `.build-log`; then run `install-unpack.sh` on a clean box.
+1. CI (`ci.yml`) builds `unpack` with every proof checked and runs `tests/unpack.sh`; let it go green. The release workflow attaches `unpack-linux-x86_64`, `.sha256` and `.build-log`; then run `install.sh` on a clean box.
 2. Upload `docs/img/unpack-social.png` (1280x640) as the social preview if `unpack` has its own repository; `docs/img/unpack-hero.png` is the README image and the X image.
 3. Re-check the claims table at the end of this section against the final README.
 4. Do not claim that `unpack` is faster than xz or 7-Zip (it is 1.6x slower on one thread) or that it is a sandbox.

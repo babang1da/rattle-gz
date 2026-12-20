@@ -1,4 +1,4 @@
-# gz: a gzip and pigz alternative with a formally verified deflate decoder, 2x faster than gzip
+# gz, xz and unpack: gzip, pigz, xz, tar and zip alternatives written in Rattle, with proved memory safety
 
 ![gz decompresses Silesia 2.2x faster than GNU gzip, on par with libdeflate, and compresses faster than all three at the same ratio](docs/img/hero.png)
 
@@ -7,6 +7,20 @@
 [![Release](https://img.shields.io/github/v/release/babang1da/rattle-gz)](https://github.com/babang1da/rattle-gz/releases/latest)
 [![Written in Rattle](https://img.shields.io/badge/written%20in-Rattle-orange)](https://github.com/anthropics/rattle)
 [![Deflate proved](https://img.shields.io/badge/deflate-proved%20against%20a%20spec-brightgreen)](docs/PROOF.md)
+
+**This repository is a small toolkit of static Linux x86-64 binaries, written in Anthropic's research language [Rattle](https://github.com/anthropics/rattle), for compressing and safely unpacking archives:**
+`gz` is a gzip and pigz alternative on a formally verified deflate decoder; `unpack` is a safe extractor for tar, tar.gz, tar.xz and zip that refuses zip slip, symlink escapes and bombs,
+and it contains an xz/LZMA2 decoder and encoder (`unpack xz`, an `xz`, `unxz` and `xzcat` alternative). The compiler proves each whole executable free of undefined behavior (memory safety, not functional correctness except where stated below).
+
+Why that matters for xz and archive tools: in 2024 a backdoor ([CVE-2024-3094](https://nvd.nist.gov/vuln/detail/CVE-2024-3094)) was hidden in xz Utils inside the build scripts and binary test files of the release tarballs
+([maintainer's account](https://tukaani.org/xz-backdoor/), [original disclosure](https://www.openwall.com/lists/oss-security/2024/03/29/4)). Rattle has no build scripts, no macros that run code and no `include_bytes`, and these tools have no C, so that hiding place does not exist here.
+That is a reduction of attack surface, not a guarantee: the compiler is research-preview software that is "not security audited".
+
+| Tool | Replaces | What is special | Jump to |
+|---|---|---|---|
+| `gz` | `gzip`, `pigz` | deflate proved against a formal spec; 2.1x faster than GNU gzip | below |
+| `unpack` | `tar -x`, `unzip`, safe archive extraction | refuses path traversal, link tricks, devices, setuid and bombs; `--json` report | [unpack](#unpack-safe-unpacking-of-tar-targz-tarxz-and-zip-with-an-xz-decoder-written-in-rattle) |
+| `unpack xz` | `xz`, `unxz`, `xzcat` | xz/LZMA2 decoder byte-identical to xz 5.8.1 and 7-Zip on the official test files; basic encoder, presets 0 to 6 | [xz](#xz-decoding-speed-and-memory) |
 
 **gz is a drop-in replacement for `gzip` and `pigz`** (same flags, same `.gz` files, multi-member files, CRC-32 and size checks, `gunzip` and `zcat` names)
 that runs the **formally verified deflate decoder and encoder from Anthropic's [Rattle](https://github.com/anthropics/rattle) zlib example**.
@@ -18,14 +32,13 @@ What "proved" means here, in one sentence: **the deflate stage of decompression 
 of RFC 1951, and the whole executable is proved free of undefined behavior in Rattle's model of x86-64 Linux; the gzip header, CRC-32 and command line are
 ordinary tested code.** Details and limits: [docs/PROOF.md](docs/PROOF.md).
 
-> **This repository also ships [`unpack`](#unpack-safe-unpacking-of-tar-targz-tarxz-and-zip-with-an-xz-decoder-written-in-rattle)**: a safe extractor for tar, tar.gz, tar.xz and zip with an xz decoder, built the same way. Everything above is `gz`.
 
 ## Install
 
-> Install gz with `curl -fsSL https://raw.githubusercontent.com/babang1da/rattle-gz/main/install.sh | sh`, then use `gz -k FILE` and `gz -d FILE.gz`.
+> Install gz and unpack with `curl -fsSL https://raw.githubusercontent.com/babang1da/rattle-gz/main/install.sh | sh`, then use `gz -k FILE`, `gz -d FILE.gz` and `unpack archive.tar.xz -C out/`.
 
-`install.sh` downloads the release binary, verifies its SHA-256, and installs `gz` plus `gunzip` and `zcat` links into `~/.local/bin`
-(`GZ_BIN_DIR=...` to change, `GZ_NO_LINKS=1` for no links). Linux x86-64 only: that is a limit of the Rattle compiler (use Docker or WSL elsewhere).
+`install.sh` downloads the release binaries (`gz` and `unpack`), verifies each SHA-256, and installs them plus `gunzip`, `zcat`, `unxz` and `xzcat` links into `~/.local/bin`
+(`GZ_BIN_DIR=...` to change, `GZ_TOOLS=gz` for one tool only, `GZ_NO_LINKS=1` for no links). Linux x86-64 only: that is a limit of the Rattle compiler (use Docker or WSL elsewhere).
 Release binaries are built by CI with every proof checked and ship with `gz-linux-x86_64.build-log`. Build from source: [below](#build-from-source).
 
 ## Use
@@ -143,7 +156,7 @@ and the compiler proves the whole program free of undefined behavior in its mode
 
 ## Install and use
 
-> Install with `curl -fsSL https://raw.githubusercontent.com/babang1da/rattle-gz/main/install-unpack.sh | sh`, then `unpack archive.tar.xz -C out/`.
+> Install with the `install.sh` command above (`GZ_TOOLS=unpack` for only `unpack`), then `unpack archive.tar.xz -C out/`.
 
 ```console
 $ unpack release.tar.xz -C out/            # tar.xz, tar.gz, tar and zip are detected from the content
@@ -170,7 +183,7 @@ $ unpack check zipslip.tar --json; echo $?
 ```
 
 Every reason code, and what is and is not covered, is in [docs/POLICY.md](docs/POLICY.md). Defaults: 1,000,000 entries, 16 GiB in all, 16 GiB per file, a 1000:1 output-to-input ratio (judged after 64 MiB), 1 GiB of xz dictionary memory; each has an option.
-`install-unpack.sh` installs `unpack` and `unxz`/`xzcat` links in `~/.local/bin` (never an `xz` link unless you set `GZ_XZ_LINK=1`, because only part of xz is implemented).
+`install.sh` installs `unpack` and `unxz`/`xzcat` links in `~/.local/bin` along with `gz` (`GZ_TOOLS=unpack` for only this tool; never an `xz` link unless you set `GZ_XZ_LINK=1`, because only part of xz is implemented).
 
 ## Hostile archives: what `unpack` and GNU tar do
 
