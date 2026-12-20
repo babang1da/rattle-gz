@@ -17,6 +17,7 @@ pub enum Format {
     Gzip,
     Zlib,
     Raw,
+    Zstd,
 }
 
 pub enum DecErr {
@@ -29,6 +30,7 @@ pub enum DecErr {
     Length,
     Corrupt,
     TooBig,
+    Zstd(String),
 }
 
 pub struct Decoded {
@@ -206,11 +208,42 @@ pub fn inflate_raw(input: &[u8], max_out: u64) -> Result<Decoded, DecErr> {
     }
 }
 
+/// A `Source` over a slice.
+struct MemSrc<'a> { d: &'a [u8], pos: usize }
+impl<'a> crate::zstd::Source for MemSrc<'a> {
+    fn fill(&mut self, _want: usize) -> usize { self.d.len() - self.pos }
+    fn data(&self) -> &[u8] { &self.d[self.pos..] }
+    fn consume(&mut self, n: usize) { self.pos += n; }
+    fn offset(&self) -> u64 { self.pos as u64 }
+}
+struct VecSink<'a> { v: &'a mut Vec<u8> }
+impl<'a> crate::zstd::Sink for VecSink<'a> {
+    fn write(&mut self, d: &[u8]) -> Result<(), crate::zstd::ZError> { self.v.extend_from_slice(d); Ok(()) }
+}
+
+/// Zstandard (RFC 8878): all frames, checksums verified, window limit 128 MiB, output limited by --max-output.
+pub fn unzstd(input: &[u8], max_out: u64) -> Result<Decoded, DecErr> {
+    let mut o = crate::zstd::Opts::new();
+    o.max_out = if max_out == u64::MAX { 0 } else { max_out };
+    let mut out: Vec<u8> = Vec::new();
+    let mut src = MemSrc { d: input, pos: 0 };
+    let r = crate::zstd::decode(&mut src, &mut VecSink { v: &mut out }, &o);
+    match r {
+        Ok(_) => {
+            let n = out.len();
+            Ok(Decoded { data: out, len: n, garbage: 0, mtime: 0, name: None })
+        }
+        Err(crate::zstd::ZError::OutputLimit) => Err(DecErr::TooBig),
+        Err(e) => Err(DecErr::Zstd(e.message())),
+    }
+}
+
 pub fn decompress(input: &[u8], fmt: Format, crc: &Crc, threads: usize, max_out: u64) -> Result<Decoded, DecErr> {
     match fmt {
         Format::Gzip => gunzip(input, crc, threads, max_out),
         Format::Zlib => unzlib(input, max_out),
         Format::Raw => inflate_raw(input, max_out),
+        Format::Zstd => unzstd(input, max_out),
     }
 }
 
@@ -295,5 +328,6 @@ pub fn compress(data: &[u8], fmt: Format, p: &Params, crc: &Crc) -> Vec<u8> {
         Format::Gzip => gzip_compress(data, p, crc),
         Format::Zlib => gzcore::zlib(data, p.level),
         Format::Raw => gzcore::deflate(data, p.level),
+        Format::Zstd => Vec::new(), // refused earlier: gz decodes Zstandard but does not encode it
     }
 }

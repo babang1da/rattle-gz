@@ -150,6 +150,19 @@ rc, got, err = our_decode(os.path.join(WORK, "rt.zst"), ["--max-output=1000"])
 if rc == 1 and b"limit" in err.lower(): passes += 1
 else: fails += 1; print("FAIL --max-output", rc, err[:100])
 
+# `gz --format zstd -d` (the gz program has the same decoder built in)
+GZ = os.path.join(os.path.dirname(os.path.abspath(U)), "gz")
+if os.path.exists(GZ):
+    for n in ("rt.zst",):
+        pth = os.path.join(WORK, n)
+        want = subprocess.run([U, "zstd", "-dc", pth], capture_output=True).stdout
+        got = subprocess.run([GZ, "--format", "zstd", "-dc", pth], capture_output=True)
+        if got.returncode == 0 and got.stdout == want: passes += 1
+        else: fails += 1; print("FAIL gz --format zstd -dc", got.returncode, got.stderr[:100])
+    bad = subprocess.run([GZ, "--format", "zstd", "-dc", os.path.join(TESTS, "golden-decompression-errors", "off0.bin.zst")], capture_output=True)
+    if bad.returncode == 1: passes += 1
+    else: fails += 1; print("FAIL gz accepted a corrupt zstd file")
+
 # 3. the corpora
 levels = [int(x) for x in os.environ.get("CORPUS_LEVELS", "1,3,5,9,12,15,17,19,22").split(",")]
 sl = int(os.environ.get("CORPUS_SLICE", "0"))

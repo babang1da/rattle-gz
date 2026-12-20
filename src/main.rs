@@ -3,6 +3,7 @@
 mod crc32;
 mod engine;
 mod gzip;
+mod zstd;
 
 use crc32::Crc;
 use engine::{DecErr, Format, Params};
@@ -25,7 +26,7 @@ usage: gz [OPTION]... [FILE]...
   -N, --name           restore the saved name and time when decompressing
   -p, --processes N    threads (default: all cores)
   -b, --blocksize KiB  compress in independent blocks of this size (default 4096; 0 = one block); N > 1 threads need blocks
-      --format FMT     gzip (default), zlib or raw (deflate)
+      --format FMT     gzip (default), zlib, raw (deflate), or zstd (decompression only: -d, -t)
       --max-output N   fail if decompressed data would exceed N bytes (K, M, G suffixes); for untrusted input
   -q, --quiet          suppress warnings
   -v, --verbose        print the name and compression ratio of each file
@@ -209,12 +210,13 @@ fn parse(args: Vec<String>) -> Result<Opts, i32> {
                     }
                 }
                 "format" => {
-                    let v = value("gzip|zlib|raw")?;
+                    let v = value("gzip|zlib|raw|zstd")?;
                     o.fmt = match v.as_str() {
                         "gzip" => Format::Gzip,
                         "zlib" => Format::Zlib,
                         "raw" | "deflate" => Format::Raw,
-                        _ => return Err(usage_error(&format!("unknown format '{}': use gzip, zlib or raw", v))),
+                        "zstd" | "zst" => Format::Zstd,
+                        _ => return Err(usage_error(&format!("unknown format '{}': use gzip, zlib, raw or zstd", v))),
                     };
                 }
                 "level" => {
@@ -300,6 +302,9 @@ fn parse(args: Vec<String>) -> Result<Opts, i32> {
             return Err(usage_error("invalid suffix ''"));
         }
     }
+    if o.fmt == Format::Zstd && !(o.decompress || o.test || o.list) {
+        return Err(usage_error("--format zstd: only decompression is implemented (use -d or -t)"));
+    }
     Ok(o)
 }
 
@@ -308,6 +313,7 @@ fn default_suffix(fmt: Format) -> &'static str {
         Format::Gzip => ".gz",
         Format::Zlib => ".zz",
         Format::Raw => ".deflate",
+        Format::Zstd => ".zst",
     }
 }
 
@@ -333,6 +339,10 @@ fn strip_suffix(o: &Opts, path: &str) -> Option<String> {
             }
             Format::Zlib => list.push((".zz".to_string(), String::new())),
             Format::Raw => list.push((".deflate".to_string(), String::new())),
+            Format::Zstd => {
+                list.push((".zst".to_string(), String::new()));
+                list.push((".tzst".to_string(), ".tar".to_string()));
+            }
         },
     }
     for (suf, rep) in list {
@@ -366,6 +376,7 @@ fn dec_message(e: &DecErr) -> String {
         DecErr::Length => "length error".to_string(),
         DecErr::Corrupt => "invalid compressed data--format violated, or the data is truncated".to_string(),
         DecErr::TooBig => "decompressed data exceeds --max-output".to_string(),
+        DecErr::Zstd(m) => m.clone(),
     }
 }
 
