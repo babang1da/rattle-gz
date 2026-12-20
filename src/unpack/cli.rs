@@ -11,12 +11,13 @@ use std::io::Read;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-const HELP: &str = "unpack: safely unpack tar, tar.gz, tar.xz and zip archives
+const HELP: &str = "unpack: safely unpack tar, tar.gz, tar.xz, tar.zst and zip archives
 usage:
   unpack ARCHIVE [-C DIR] [OPTION]...     extract into DIR (default: the current directory)
   unpack check ARCHIVE [OPTION]...        read everything, write nothing, report what would be refused
   unpack xz [OPTION]... [FILE]...         the xz-compatible decompressor (also: xz, unxz, xzcat)
-Formats are detected from the content: tar, tar.gz (.tgz), tar.xz (.txz), zip. Use `unpack xz` or `gz` for single files.
+  unpack zstd -d [OPTION]... [FILE]...    the zstd-compatible decompressor (also: zstd, unzstd, zstdcat)
+Formats are detected from the content: tar, tar.gz (.tgz), tar.xz (.txz), tar.zst (.tzst), zip. Use `unpack xz`, `unpack zstd` or `gz` for single files.
 Options:
   -C, --directory DIR     extraction directory (created if missing)
       --json              print a machine-readable report on stdout
@@ -28,9 +29,9 @@ Options:
       --max-total SIZE    bytes written in all, default 16G
       --max-file SIZE     bytes in one file, default 16G
       --max-ratio N       output bytes per input byte, judged after 64 MiB, default 1000 (0 = off)
-      --max-memory SIZE   xz dictionary memory limit, default 1G
+      --max-memory SIZE   xz dictionary or zstd window memory limit, default 1G
   -j, --threads N         threads for decoding a multi-block .tar.xz (default: 4 or all cores if fewer)
-      --format FMT        tar, tar.gz, tar.xz or zip instead of detecting
+      --format FMT        tar, tar.gz, tar.xz, tar.zst or zip instead of detecting
   -q, --quiet             print nothing but errors (and the JSON report with --json)
   -h, --help, -V, --version
 Exit status: 0 all entries extracted, 3 some entries were refused, 1 error or limit reached, 2 usage.
@@ -87,7 +88,7 @@ fn detect(head: &[u8]) -> &'static str {
     if head.len() >= 2 && head[0] == 0x1f && head[1] == 0x8b { return "tar.gz"; }
     if head.len() >= 6 && head[..6] == [0xfd, b'7', b'z', b'X', b'Z', 0x00] { return "tar.xz"; }
     if head.len() >= 3 && &head[..3] == b"BZh" { return "bzip2"; }
-    if head.len() >= 4 && head[..4] == [0x28, 0xb5, 0x2f, 0xfd] { return "zstd"; }
+    if head.len() >= 4 && (head[..4] == [0x28, 0xb5, 0x2f, 0xfd] || (head[0] & 0xf0 == 0x50 && head[1..4] == [0x2a, 0x4d, 0x18])) { return "tar.zst"; }
     "tar"
 }
 
@@ -147,7 +148,8 @@ pub fn main_unpack(args: Vec<String>) -> i32 {
     } else { head.clear(); }
     let mut format = match &fmt { Some(f) => f.clone(), None => detect(&head).to_string() };
     if archive == "-" && fmt.is_none() { eprintln!("unpack: reading from standard input needs --format"); return 2; }
-    if format == "bzip2" || format == "zstd" { eprintln!("unpack: {}: {} archives are not supported (only tar, tar.gz, tar.xz and zip)", archive, format); return 1; }
+    if format == "bzip2" { eprintln!("unpack: {}: {} archives are not supported (only tar, tar.gz, tar.xz, tar.zst and zip)", archive, format); return 1; }
+    if format == "zstd" || format == "tzst" || format == "tar.zstd" { format = "tar.zst".to_string(); }
     if format == "tgz" { format = "tar.gz".to_string(); }
     if format == "txz" { format = "tar.xz".to_string(); }
     if !check {
@@ -226,6 +228,13 @@ pub fn main_unpack(args: Vec<String>) -> i32 {
                         }
                     }
                     match done { Some(r) => r, None => container::decode_xz(&mut inp, &mut pipe, &o).map(|_| ()) }
+                }
+                "tar.zst" => {
+                    // the decoder needs about 1.5 times the window size; --max-memory bounds it
+                    let mut zo = crate::zstd::Opts::new();
+                    zo.max_window = mem / 3 * 2;
+                    zo.max_out = max_out;
+                    crate::zstd::decode(&mut inp, &mut pipe, &zo).map(|_| ())
                 }
                 _ => Err(XzError::Format),
             };

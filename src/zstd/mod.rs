@@ -445,6 +445,7 @@ impl<'o> Dec<'o> {
         if p >= size { return bad("short sequence header"); }
         let modes = blk[p];
         p += 1;
+        if modes & 3 != 0 { return bad("reserved bits of the sequence modes are set"); }
         p = self.load_table(KIND_LL, modes >> 6, blk, p, size)?;
         p = self.load_table(KIND_OF, (modes >> 4) & 3, blk, p, size)?;
         p = self.load_table(KIND_ML, (modes >> 2) & 3, blk, p, size)?;
@@ -697,5 +698,6 @@ pub fn decode(inp: &mut Input, sink: &mut dyn Sink, o: &Opts) -> Result<Report, 
         };
         rep.frames.push(FrameInfo { skippable: false, comp: inp.offset() - start, out, window: h.window, dict_id: h.dict_id, checksum: h.checksum });
     }
+    sink.finish()?;
     Ok(rep)
 }
